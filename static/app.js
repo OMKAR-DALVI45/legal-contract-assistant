@@ -128,7 +128,7 @@ chatForm.addEventListener("submit", async event => {
       sourceList.className = "sources";
       for (const source of data.sources) {
         const item = document.createElement("li");
-        item.textContent = `[${source.citation}] ${source.document_name}, page ${source.page}: ${source.excerpt}`;
+        item.textContent = `[${source.citation}] ${source.document_name}, page ${source.page} (${source.content_type || "text"}): ${source.excerpt}`;
         sourceList.appendChild(item);
       }
       answer.appendChild(sourceList);

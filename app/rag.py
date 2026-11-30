@@ -14,6 +14,8 @@ COLLECTION_NAME = "contract_chunks"
 CHUNK_SIZE = 1200
 CHUNK_OVERLAP = 180
 RESULT_COUNT = 5
+OCR_LANGUAGE = os.getenv("OCR_LANGUAGE", "eng")
+OCR_DPI = int(os.getenv("OCR_DPI", "200"))
 _chroma_client = None
 
 
@@ -46,28 +48,82 @@ def _split_text(text: str) -> list[str]:
     return chunks
 
 
+def _extract_page_content(page) -> list[tuple[str, str]]:
+    """Return searchable text and table content, including OCR text from page images."""
+    native_text = page.get_text("text", sort=True).strip()
+    page_text = native_text
+
+    # OCR supplements selectable text for image regions, and falls back to full-page
+    # OCR for scanned pages. PyMuPDF's OCR support requires the Tesseract executable.
+    if page.get_images(full=True) or not native_text:
+        try:
+            text_page = page.get_textpage_ocr(
+                language=OCR_LANGUAGE,
+                dpi=OCR_DPI,
+                full=not bool(native_text),
+            )
+            ocr_text = page.get_text("text", textpage=text_page, sort=True).strip()
+            if ocr_text:
+                page_text = ocr_text
+        except (RuntimeError, ValueError) as exc:
+            if not native_text:
+                raise RuntimeError(
+                    "This PDF needs OCR, but OCR could not run. Install Tesseract and its language data, "
+                    "then make sure the Tesseract executable is available on PATH."
+                ) from exc
+
+    content: list[tuple[str, str]] = []
+    if page_text:
+        content.append(("ocr" if not native_text else "text", page_text))
+
+    # Keep each table together as row-oriented text so values remain associated
+    # with their column headers during vector retrieval.
+    try:
+        tables = page.find_tables().tables
+    except (AttributeError, RuntimeError, ValueError):
+        tables = []
+    for table in tables:
+        rows = table.extract() or []
+        normalized_rows = [[" ".join(str(cell or "").split()) for cell in row] for row in rows]
+        normalized_rows = [row for row in normalized_rows if any(row)]
+        if not normalized_rows:
+            continue
+        width = max(map(len, normalized_rows))
+        normalized_rows = [row + [""] * (width - len(row)) for row in normalized_rows]
+        header = normalized_rows[0]
+        table_lines = ["TABLE: " + " | ".join(header)]
+        for row in normalized_rows[1:]:
+            table_lines.append(" | ".join(f"{header[i]}: {row[i]}" if header[i] else row[i] for i in range(width)))
+        content.append(("table", "\n".join(table_lines)))
+
+    return content
+
+
 def index_pdf(document_id: str, document_name: str, pdf_bytes: bytes) -> int:
-    """Extract page text, split it into overlapping chunks, and persist in Chroma."""
+    """Extract text, OCR image-based text, structure tables, and persist chunks in Chroma."""
     chunk_ids = []
     chunk_texts = []
     chunk_metadata = []
 
     with pymupdf.open(stream=pdf_bytes, filetype="pdf") as pdf:
         for page_number, page in enumerate(pdf, start=1):
-            page_text = page.get_text("text", sort=True)
-            for chunk_number, chunk in enumerate(_split_text(page_text)):
-                chunk_ids.append(f"{document_id}:{page_number}:{chunk_number}")
-                chunk_texts.append(chunk)
-                chunk_metadata.append(
-                    {
-                        "document_id": document_id,
-                        "document_name": document_name,
-                        "page": page_number,
-                    }
-                )
+            for content_number, (content_type, extracted_text) in enumerate(_extract_page_content(page)):
+                for chunk_number, chunk in enumerate(_split_text(extracted_text)):
+                    chunk_ids.append(
+                        f"{document_id}:{page_number}:{content_type}:{content_number}:{chunk_number}"
+                    )
+                    chunk_texts.append(chunk)
+                    chunk_metadata.append(
+                        {
+                            "document_id": document_id,
+                            "document_name": document_name,
+                            "page": page_number,
+                            "content_type": content_type,
+                        }
+                    )
 
     if not chunk_texts:
-        raise ValueError("No selectable text was found in this PDF. Scanned PDFs need OCR first.")
+        raise ValueError("No text or table content could be extracted from this PDF.")
 
     collection = _collection()
     collection.delete(where={"document_id": document_id})
@@ -99,11 +155,12 @@ def answer_question(question: str) -> dict:
             "document_id": metadata.get("document_id", ""),
             "document_name": metadata.get("document_name", "Unknown document"),
             "page": metadata.get("page", 0),
+            "content_type": metadata.get("content_type", "text"),
             "excerpt": text,
         }
         sources.append(source)
         context_blocks.append(
-            f"[{citation}] {source['document_name']} (page {source['page']}):\n{text}"
+            f"[{citation}] {source['document_name']} (page {source['page']}, {source['content_type']}):\n{text}"
         )
 
     api_key = os.getenv("GROQ_API_KEY")

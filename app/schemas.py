@@ -10,6 +10,7 @@ class Source(BaseModel):
     document_id: str
     document_name: str
     page: int
+    content_type: str = "text"
     excerpt: str
 
 

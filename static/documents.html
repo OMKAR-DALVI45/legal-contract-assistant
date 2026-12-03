@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Uploaded Documents | Legal Contract Assistant</title>
+  <link rel="stylesheet" href="/static/style.css?v=6">
+</head>
+<body>
+  <main class="library-layout">
+    <section class="card" aria-labelledby="libraryTitle">
+      <a class="back-link" href="/">← Back to assistant</a>
+      <h1 id="libraryTitle">Uploaded documents</h1>
+      <p class="small-hint">Uploaded PDFs and their current processing state.</p>
+      <p id="libraryStatus" class="status" aria-live="polite">Loading documents…</p>
+      <ul id="docList" aria-live="polite"></ul>
+    </section>
+  </main>
+  <script src="/static/documents.js?v=6"></script>
+</body>
+</html>

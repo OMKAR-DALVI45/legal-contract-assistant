@@ -70,6 +70,31 @@ def list_documents() -> list[dict]:
     return [dict(row) for row in rows]
 
 
+def get_document(document_id: str) -> dict | None:
+    with engine.connect() as connection:
+        row = connection.execute(
+            select(
+                uploaded_documents.c.id,
+                uploaded_documents.c.name,
+                uploaded_documents.c.status,
+            ).where(uploaded_documents.c.id == document_id)
+        ).mappings().first()
+    return dict(row) if row else None
+
+
+def get_document_content(document_id: str) -> dict | None:
+    with engine.connect() as connection:
+        row = connection.execute(
+            select(
+                uploaded_documents.c.id,
+                uploaded_documents.c.name,
+                uploaded_documents.c.status,
+                uploaded_documents.c.content,
+            ).where(uploaded_documents.c.id == document_id)
+        ).mappings().first()
+    return dict(row) if row else None
+
+
 def close_database() -> None:
     engine.dispose()
 
@@ -77,6 +102,8 @@ def close_database() -> None:
 __all__ = [
     "SQLAlchemyError",
     "close_database",
+    "get_document",
+    "get_document_content",
     "initialize_database",
     "list_documents",
     "save_document",

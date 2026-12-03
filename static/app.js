@@ -1,25 +1,30 @@
 const fileInput = document.getElementById("fileInput");
 const fileName = document.getElementById("fileName");
 const statusEl = document.getElementById("uploadStatus");
-const docList = document.getElementById("docList");
 const uploadBtn = document.getElementById("uploadButton");
+const libraryButton = document.getElementById("libraryButton");
 const chatForm = document.getElementById("chatForm");
 const questionInput = document.getElementById("questionInput");
 const sendBtn = document.getElementById("sendButton");
+const chatScope = document.getElementById("chatScope");
+const scopeStatus = document.getElementById("scopeStatus");
+const summarizeBtn = document.getElementById("summarizeButton");
+const summaryResult = document.getElementById("summaryResult");
+const summaryTitle = document.getElementById("summaryTitle");
+const summaryText = document.getElementById("summaryText");
 const messagesEl = document.getElementById("chatMessages");
 
 const MAX_MB = 20;
+let documents = [];
+let preferredScope = null;
 let pollTimer = null;
+let chatPending = false;
+let documentPending = false;
+let summaryPending = false;
 
 function setStatus(message, type = "") {
   statusEl.textContent = message;
   statusEl.className = `status ${type}`;
-}
-
-function formatSize(bytes) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function errorText(data) {
@@ -33,6 +38,19 @@ fileInput.addEventListener("change", () => {
   setStatus("");
 });
 uploadBtn.addEventListener("click", upload);
+chatScope.addEventListener("change", () => {
+  preferredScope = chatScope.value;
+  updateScopeStatus();
+  activateSelectedDocument();
+});
+summarizeBtn.addEventListener("click", summarizeSelectedDocument);
+
+function syncChatAvailability() {
+  const selectedOption = chatScope.selectedOptions[0];
+  const unavailable = chatPending || documentPending || summaryPending || chatScope.disabled || !chatScope.value || Boolean(selectedOption?.disabled);
+  sendBtn.disabled = unavailable;
+  summarizeBtn.disabled = unavailable;
+}
 
 async function upload() {
   const file = fileInput.files[0];
@@ -48,6 +66,8 @@ async function upload() {
     const data = await response.json().catch(() => null);
     if (!response.ok) return setStatus(`Error: ${errorText(data)}`, "error");
     setStatus(`Uploaded ${data.name}. Extracting and indexing text…`, "ok");
+    libraryButton.href = "/documents/library";
+    preferredScope = data.doc_id;
     fileInput.value = "";
     fileName.textContent = "Click to choose a PDF";
     await loadDocuments();
@@ -60,34 +80,147 @@ async function upload() {
 
 async function loadDocuments() {
   try {
-    const response = await fetch("/documents");
+    const response = await fetch("/documents", { cache: "no-store" });
     if (!response.ok) throw new Error("Could not load documents");
-    const docs = await response.json();
-    renderDocuments(docs);
+    documents = await response.json();
+    renderScopeOptions();
     clearTimeout(pollTimer);
-    if (docs.some(doc => doc.status === "processing")) pollTimer = setTimeout(loadDocuments, 2000);
+    if (documents.some(doc => doc.status === "processing")) {
+      pollTimer = setTimeout(loadDocuments, 2000);
+    }
   } catch {
-    docList.textContent = "Could not load documents";
+    scopeStatus.textContent = "Could not load uploaded documents. Check that the backend is running.";
+    chatScope.disabled = true;
+    syncChatAvailability();
   }
 }
 
-function renderDocuments(docs) {
-  docList.replaceChildren();
-  if (!docs.length) {
-    const empty = document.createElement("li");
-    empty.textContent = "No documents yet";
-    docList.appendChild(empty);
+function renderScopeOptions() {
+  const readyDocuments = documents.filter(doc => doc.status === "ready");
+  if (preferredScope === null) {
+    preferredScope = documents.find(doc => doc.active)?.id
+      || readyDocuments[0]?.id
+      || documents.find(doc => doc.status === "processing")?.id
+      || "";
+  }
+  let preferredDocument = documents.find(doc => doc.id === preferredScope);
+  if (preferredDocument?.status === "failed") {
+    preferredScope = documents.find(doc => doc.active && doc.status === "ready")?.id
+      || readyDocuments[0]?.id
+      || "";
+    preferredDocument = documents.find(doc => doc.id === preferredScope);
+  }
+
+  chatScope.replaceChildren();
+  if (preferredDocument?.status === "processing") {
+    const pendingOption = document.createElement("option");
+    pendingOption.value = preferredDocument.id;
+    pendingOption.textContent = `${preferredDocument.name} (processing; please wait)`;
+    pendingOption.disabled = true;
+    chatScope.appendChild(pendingOption);
+  }
+
+  for (const doc of readyDocuments) {
+    const option = document.createElement("option");
+    option.value = doc.id;
+    option.textContent = `${doc.name}${doc.active ? " (active)" : ""}`;
+    chatScope.appendChild(option);
+  }
+
+  if (!preferredScope) {
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = documents.length ? "No ready PDFs" : "Upload a PDF to begin";
+    chatScope.appendChild(placeholder);
+  }
+  chatScope.disabled = !preferredScope;
+  chatScope.value = preferredScope;
+  updateScopeStatus();
+  syncChatAvailability();
+  if (preferredDocument?.status === "ready" && !preferredDocument.active) {
+    activateSelectedDocument();
+  }
+}
+
+function updateScopeStatus() {
+  const doc = documents.find(item => item.id === chatScope.value);
+  if (!doc) {
+    scopeStatus.textContent = "Upload a PDF or choose a previously uploaded ready PDF.";
+  } else if (doc.status === "processing") {
+    scopeStatus.textContent = "The selected PDF is being indexed. Q&A and summary will be available when it is ready.";
+  } else if (documentPending) {
+    scopeStatus.textContent = `Preparing ${doc.name} as the only PDF in the search index…`;
+  } else {
+    scopeStatus.textContent = `Q&A and summary use only ${doc.name}.`;
+  }
+}
+
+async function activateSelectedDocument() {
+  const documentId = chatScope.value;
+  const doc = documents.find(item => item.id === documentId);
+  if (!doc || doc.status !== "ready") {
+    syncChatAvailability();
     return;
   }
-  for (const doc of docs) {
-    const item = document.createElement("li");
-    const info = document.createElement("span");
-    info.textContent = `${doc.name} (${formatSize(doc.size)})`;
-    const badge = document.createElement("span");
-    badge.className = `badge ${doc.status}`;
-    badge.textContent = doc.status;
-    item.append(info, badge);
-    docList.appendChild(item);
+  if (doc.active) {
+    updateScopeStatus();
+    syncChatAvailability();
+    return;
+  }
+
+  documentPending = true;
+  chatScope.disabled = true;
+  updateScopeStatus();
+  syncChatAvailability();
+  try {
+    const response = await fetch(`/documents/${encodeURIComponent(documentId)}/select`, {
+      method: "POST",
+      cache: "no-store",
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(errorText(data));
+    documents = documents.map(item => ({ ...item, active: item.id === documentId }));
+    renderScopeOptions();
+    scopeStatus.textContent = `${data.document_name} is selected. It is the only PDF in the search index.`;
+  } catch (error) {
+    scopeStatus.textContent = error.message || "Could not select this PDF.";
+    chatScope.disabled = false;
+  } finally {
+    documentPending = false;
+    syncChatAvailability();
+  }
+}
+
+async function summarizeSelectedDocument() {
+  const documentId = chatScope.value;
+  if (!documentId || summarizeBtn.disabled) return;
+  const doc = documents.find(item => item.id === documentId);
+  summaryResult.hidden = false;
+  summaryTitle.textContent = `Summary of ${doc?.name || "selected PDF"}`;
+  summaryText.className = "summary-output pending";
+  summaryText.textContent = "Generating summary…";
+  summaryPending = true;
+  chatScope.disabled = true;
+  syncChatAvailability();
+  try {
+    const response = await fetch(`/documents/${encodeURIComponent(documentId)}/summary`, { method: "POST" });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      summaryText.className = "summary-output error-message";
+      summaryText.textContent = errorText(data);
+      return;
+    }
+    summaryTitle.textContent = `Summary of ${data.document_name}`;
+    summaryText.className = "summary-output";
+    summaryText.textContent = data.summary;
+    summaryResult.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch {
+    summaryText.className = "summary-output error-message";
+    summaryText.textContent = "Could not reach the summary service. Check that the backend is running.";
+  } finally {
+    summaryPending = false;
+    chatScope.disabled = false;
+    syncChatAvailability();
   }
 }
 
@@ -106,15 +239,23 @@ chatForm.addEventListener("submit", async event => {
   event.preventDefault();
   const question = questionInput.value.trim();
   if (!question) return;
+  if (sendBtn.disabled) return;
+  const selectedScope = chatScope.value;
+  const selectedName = documents.find(doc => doc.id === selectedScope)?.name;
   addMessage(question, "user-message");
   questionInput.value = "";
+  chatPending = true;
   sendBtn.disabled = true;
-  const pending = addMessage("Searching your documents…", "assistant-message pending");
+  const pendingText = `Searching ${selectedName || "the selected document"}…`;
+  const pending = addMessage(pendingText, "assistant-message pending");
   try {
     const response = await fetch("/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question }),
+      body: JSON.stringify({
+        question,
+        document_id: selectedScope,
+      }),
     });
     const data = await response.json().catch(() => null);
     pending.remove();
@@ -138,9 +279,11 @@ chatForm.addEventListener("submit", async event => {
     pending.remove();
     addMessage("Could not reach the answer service. Check that the backend is running.", "assistant-message error-message");
   } finally {
-    sendBtn.disabled = false;
+    chatPending = false;
+    syncChatAvailability();
     questionInput.focus();
   }
 });
 
 loadDocuments();
+

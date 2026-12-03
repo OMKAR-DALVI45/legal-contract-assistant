@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Legal Contract Assistant</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/style.css?v=5">
 </head>
 <body>
   <main class="layout">
@@ -17,24 +17,33 @@
       </label>
       <button class="btn" id="uploadButton" type="button">Upload PDF</button>
       <p id="uploadStatus" class="status" aria-live="polite"></p>
-      <h2>Your documents</h2>
-      <p class="small-hint">Documents become searchable when their status is ready.</p>
-      <ul id="docList" aria-live="polite"></ul>
+      <label class="scope-label" for="chatScope">Choose a PDF for Q&amp;A and summary</label>
+      <select id="chatScope" class="scope-select" disabled>
+        <option>Loading documents…</option>
+      </select>
+      <p id="scopeStatus" class="small-hint" aria-live="polite">Loading document choices…</p>
+      <button class="btn" id="summarizeButton" type="button" disabled>Summarize selected PDF</button>
+      <section id="summaryResult" class="summary-result" aria-live="polite" hidden>
+        <h2 id="summaryTitle">Summary</h2>
+        <p id="summaryText"></p>
+        <p class="summary-note">Summary includes page references where available. Document analysis only; not legal advice.</p>
+      </section>
+      <a class="btn library-link" id="libraryButton" href="/documents/library">View uploaded documents</a>
     </section>
     <section class="card chat-card" aria-labelledby="chatTitle">
       <h2 id="chatTitle">Ask about your documents</h2>
-      <p class="small-hint">Answers use matching excerpts and include page references.</p>
+      <p class="small-hint">Questions search only the selected PDF and include page references.</p>
       <div id="chatMessages" class="chat-messages" aria-live="polite">
         <p class="welcome">Upload a text-based PDF to start chatting. Scanned PDFs need OCR.</p>
       </div>
       <form id="chatForm" class="chat-form">
         <label class="sr-only" for="questionInput">Your question</label>
         <textarea id="questionInput" rows="2" maxlength="2000" placeholder="Ask a question about an uploaded contract…" required></textarea>
-        <button id="sendButton" class="btn" type="submit">Ask</button>
+        <button id="sendButton" class="btn" type="submit" disabled>Ask</button>
       </form>
       <p class="disclaimer">Document analysis only; this is not legal advice.</p>
     </section>
   </main>
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=5"></script>
 </body>
 </html>

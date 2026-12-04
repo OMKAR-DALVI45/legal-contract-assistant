@@ -22,11 +22,12 @@ from app.rag import (
     APIError,
     answer_question,
     clear_index,
+    compare_documents,
     index_pdf,
     indexed_document_ids,
     summarize_document,
 )
-from app.schemas import ChatRequest, ChatResponse
+from app.schemas import ChatRequest, ChatResponse, CompareRequest
 
 logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -148,6 +149,45 @@ def document_library():
         STATIC_DIR / "documents.html",
         headers={"Cache-Control": "no-store"},
     )
+
+
+@app.get("/compare")
+def comparison_page():
+    return FileResponse(STATIC_DIR / "compare.html", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/compare")
+def compare_uploaded_documents(request: CompareRequest):
+    try:
+        document_a = get_document_content(request.document_a_id)
+        document_b = get_document_content(request.document_b_id)
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "Could not load documents from PostgreSQL") from exc
+    if not document_a or not document_b:
+        raise HTTPException(404, "One or both documents were not found")
+    if document_a["status"] != "ready" or document_b["status"] != "ready":
+        raise HTTPException(409, "Both documents must finish processing before comparison")
+    try:
+        return {
+            "document_a_name": document_a["name"],
+            "document_b_name": document_b["name"],
+            **compare_documents(document_a, document_b),
+        }
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except APIError as exc:
+        logger.exception("Groq comparison failed")
+        provider_status = getattr(exc, "status_code", None)
+        if provider_status == 413:
+            detail = (
+                "The comparison exceeded Groq's input token limit. The excerpt selection has been reduced; "
+                "if this persists, choose shorter documents or increase the Groq service tier."
+            )
+        else:
+            detail = f"Groq rejected the comparison request (HTTP {provider_status}). Check the server log for details."
+        raise HTTPException(502, detail) from exc
 
 
 @app.post("/documents/{document_id}/select")

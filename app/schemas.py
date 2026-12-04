@@ -18,3 +18,8 @@ class Source(BaseModel):
 class ChatResponse(BaseModel):
     answer: str
     sources: list[Source]
+
+
+class CompareRequest(BaseModel):
+    document_a_id: str
+    document_b_id: str

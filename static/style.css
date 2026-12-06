@@ -36,6 +36,7 @@ h1 { margin: 0 0 6px; font-size: 1.5rem; } h2 { margin: 20px 0 8px; font-size: 1
 .summary-result h2 { margin: 0 0 10px; }
 .summary-result #summaryText { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .summary-output.pending { color: var(--muted); }
+.review-button { margin-top: 8px; }
 .compare-form { display: grid; gap: 9px; margin-top: 18px; }
 .compare-form label { font-weight: 600; }
 .compare-form > .btn { justify-self: start; margin-top: 8px; }

@@ -9,9 +9,13 @@ const sendBtn = document.getElementById("sendButton");
 const chatScope = document.getElementById("chatScope");
 const scopeStatus = document.getElementById("scopeStatus");
 const summarizeBtn = document.getElementById("summarizeButton");
+const issuesBtn = document.getElementById("issuesButton");
 const summaryResult = document.getElementById("summaryResult");
 const summaryTitle = document.getElementById("summaryTitle");
 const summaryText = document.getElementById("summaryText");
+const issuesResult = document.getElementById("issuesResult");
+const issuesTitle = document.getElementById("issuesTitle");
+const issuesText = document.getElementById("issuesText");
 const messagesEl = document.getElementById("chatMessages");
 
 const MAX_MB = 20;
@@ -21,6 +25,7 @@ let pollTimer = null;
 let chatPending = false;
 let documentPending = false;
 let summaryPending = false;
+let issuesPending = false;
 
 function setStatus(message, type = "") {
   statusEl.textContent = message;
@@ -44,12 +49,14 @@ chatScope.addEventListener("change", () => {
   activateSelectedDocument();
 });
 summarizeBtn.addEventListener("click", summarizeSelectedDocument);
+issuesBtn.addEventListener("click", reviewSelectedDocument);
 
 function syncChatAvailability() {
   const selectedOption = chatScope.selectedOptions[0];
-  const unavailable = chatPending || documentPending || summaryPending || chatScope.disabled || !chatScope.value || Boolean(selectedOption?.disabled);
+  const unavailable = chatPending || documentPending || summaryPending || issuesPending || chatScope.disabled || !chatScope.value || Boolean(selectedOption?.disabled);
   sendBtn.disabled = unavailable;
   summarizeBtn.disabled = unavailable;
+  issuesBtn.disabled = unavailable;
 }
 
 async function upload() {
@@ -219,6 +226,39 @@ async function summarizeSelectedDocument() {
     summaryText.textContent = "Could not reach the summary service. Check that the backend is running.";
   } finally {
     summaryPending = false;
+    chatScope.disabled = false;
+    syncChatAvailability();
+  }
+}
+
+async function reviewSelectedDocument() {
+  const documentId = chatScope.value;
+  if (!documentId || issuesBtn.disabled) return;
+  const doc = documents.find(item => item.id === documentId);
+  issuesResult.hidden = false;
+  issuesTitle.textContent = `Potential issues in ${doc?.name || "selected PDF"}`;
+  issuesText.className = "summary-output pending";
+  issuesText.textContent = "Reviewing contract text for evidence-backed issues…";
+  issuesPending = true;
+  chatScope.disabled = true;
+  syncChatAvailability();
+  try {
+    const response = await fetch(`/documents/${encodeURIComponent(documentId)}/issues`, { method: "POST" });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      issuesText.className = "summary-output error-message";
+      issuesText.textContent = errorText(data);
+      return;
+    }
+    issuesTitle.textContent = `Potential issues in ${data.document_name}`;
+    issuesText.className = "summary-output";
+    issuesText.textContent = data.issues;
+    issuesResult.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch {
+    issuesText.className = "summary-output error-message";
+    issuesText.textContent = "Could not reach the issue review service. Check that the backend is running.";
+  } finally {
+    issuesPending = false;
     chatScope.disabled = false;
     syncChatAvailability();
   }

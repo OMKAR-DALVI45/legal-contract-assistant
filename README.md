@@ -1,6 +1,6 @@
 # Legal Contract Assistant
 
-Upload contract PDFs, extract selectable text and tables, OCR text embedded in images or scanned pages, and index the results in ChromaDB. PostgreSQL stores the uploaded PDF and document status. Answers include document, page, and content-type references and are grounded in retrieved excerpts. Open `/compare` to compare any two processed PDFs; comparison findings include traceable source excerpts and page references.
+Upload contract PDFs, extract selectable text and tables, OCR text embedded in images or scanned pages, and index the results in ChromaDB. PostgreSQL stores the uploaded PDF and document status. Answers include document, page, and content-type references and are grounded in retrieved excerpts. Generate summaries or evidence-backed potential issue reviews for a selected document, with page references. Open `/compare` to compare any two processed PDFs; comparison findings include traceable source excerpts and page references.
 
 > This tool analyzes documents and is not legal advice. Retrieved contract excerpts are sent to Groq to generate answers.
 

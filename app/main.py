@@ -25,6 +25,7 @@ from app.rag import (
     compare_documents,
     index_pdf,
     indexed_document_ids,
+    review_document_issues,
     summarize_document,
 )
 from app.schemas import ChatRequest, ChatResponse, CompareRequest
@@ -228,6 +229,32 @@ def summarize_uploaded_document(document_id: str):
     except APIError as exc:
         logger.exception("Groq summary request failed for document %s", document_id)
         raise HTTPException(502, "The summary service could not complete the request") from exc
+
+
+@app.post("/documents/{document_id}/issues")
+def review_uploaded_document_issues(document_id: str):
+    try:
+        document = get_document(document_id)
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "Could not load the document from PostgreSQL") from exc
+    if not document:
+        raise HTTPException(404, "Document not found")
+    if document["status"] != "ready":
+        raise HTTPException(409, "The document must finish processing before issue review")
+    try:
+        with INDEX_LOCK:
+            _activate_document(document_id)
+            issues = review_document_issues(document_id)
+        return {"document_id": document_id, "document_name": document["name"], "issues": issues}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "Could not load the selected document") from exc
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except APIError as exc:
+        logger.exception("Groq issue review failed for document %s", document_id)
+        raise HTTPException(502, "The issue review service could not complete the request") from exc
 
 
 @app.post("/chat", response_model=ChatResponse)

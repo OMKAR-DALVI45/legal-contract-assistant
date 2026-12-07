@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Upload a Contract | Legal Contract Assistant</title>
+  <link rel="stylesheet" href="/static/style.css?v=9">
+</head>
+<body>
+  <header class="app-header">
+    <a class="app-brand" href="/">Legal Contract Assistant</a>
+    <nav class="app-nav" aria-label="Main navigation">
+      <a href="/">Assistant</a>
+      <a href="/upload" aria-current="page">Upload</a>
+      <a href="/compare">Compare</a>
+      <a href="/documents/library">Documents</a>
+    </nav>
+  </header>
+  <main class="upload-layout">
+    <section class="card" aria-labelledby="uploadTitle">
+      <h1 id="uploadTitle">Upload a contract</h1>
+      <p class="hint">Add a PDF to your document library. Text extraction and indexing will start after upload.</p>
+      <label class="file-box upload-dropzone" for="fileInput">
+        <span id="fileName">Click to choose a PDF</span>
+        <input type="file" id="fileInput" accept="application/pdf,.pdf" hidden>
+      </label>
+      <button class="btn upload-submit" id="uploadButton" type="button">Upload PDF</button>
+      <p id="uploadStatus" class="status" aria-live="polite"></p>
+    </section>
+  </main>
+  <script src="/static/upload.js?v=1"></script>
+</body>
+</html>

@@ -4,12 +4,20 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Compare Contracts | Legal Contract Assistant</title>
-  <link rel="stylesheet" href="/static/style.css?v=7">
+  <link rel="stylesheet" href="/static/style.css?v=9">
 </head>
 <body>
+  <header class="app-header">
+    <a class="app-brand" href="/">Legal Contract Assistant</a>
+    <nav class="app-nav" aria-label="Main navigation">
+      <a href="/">Assistant</a>
+      <a href="/upload">Upload</a>
+      <a href="/compare" aria-current="page">Compare</a>
+      <a href="/documents/library">Documents</a>
+    </nav>
+  </header>
   <main class="library-layout compare-layout">
     <section class="card" aria-labelledby="compareTitle">
-      <a class="back-link" href="/">← Back to assistant</a>
       <h1 id="compareTitle">Compare contracts</h1>
       <p class="small-hint">Compare two processed PDFs for differences in key terms. Findings include source excerpts and page references.</p>
       <form id="compareForm" class="compare-form">

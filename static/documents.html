@@ -4,13 +4,20 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Uploaded Documents | Legal Contract Assistant</title>
-  <link rel="stylesheet" href="/static/style.css?v=6">
+  <link rel="stylesheet" href="/static/style.css?v=9">
 </head>
 <body>
+  <header class="app-header">
+    <a class="app-brand" href="/">Legal Contract Assistant</a>
+    <nav class="app-nav" aria-label="Main navigation">
+      <a href="/">Assistant</a>
+      <a href="/upload">Upload</a>
+      <a href="/compare">Compare</a>
+      <a href="/documents/library" aria-current="page">Documents</a>
+    </nav>
+  </header>
   <main class="library-layout">
     <section class="card" aria-labelledby="libraryTitle">
-      <a class="back-link" href="/">← Back to assistant</a>
-      <a class="back-link" href="/compare">Compare documents</a>
       <h1 id="libraryTitle">Uploaded documents</h1>
       <p class="small-hint">Uploaded PDFs and their current processing state.</p>
       <p id="libraryStatus" class="status" aria-live="polite">Loading documents…</p>

@@ -1,8 +1,3 @@
-const fileInput = document.getElementById("fileInput");
-const fileName = document.getElementById("fileName");
-const statusEl = document.getElementById("uploadStatus");
-const uploadBtn = document.getElementById("uploadButton");
-const libraryButton = document.getElementById("libraryButton");
 const chatForm = document.getElementById("chatForm");
 const questionInput = document.getElementById("questionInput");
 const sendBtn = document.getElementById("sendButton");
@@ -18,7 +13,6 @@ const issuesTitle = document.getElementById("issuesTitle");
 const issuesText = document.getElementById("issuesText");
 const messagesEl = document.getElementById("chatMessages");
 
-const MAX_MB = 20;
 let documents = [];
 let preferredScope = null;
 let pollTimer = null;
@@ -27,22 +21,12 @@ let documentPending = false;
 let summaryPending = false;
 let issuesPending = false;
 
-function setStatus(message, type = "") {
-  statusEl.textContent = message;
-  statusEl.className = `status ${type}`;
-}
-
 function errorText(data) {
   if (!data || !data.detail) return "Something went wrong";
   if (typeof data.detail === "string") return data.detail;
   return data.detail.map(item => item.msg || item).join(", ");
 }
 
-fileInput.addEventListener("change", () => {
-  fileName.textContent = fileInput.files[0]?.name || "Click to choose a PDF";
-  setStatus("");
-});
-uploadBtn.addEventListener("click", upload);
 chatScope.addEventListener("change", () => {
   preferredScope = chatScope.value;
   updateScopeStatus();
@@ -57,32 +41,6 @@ function syncChatAvailability() {
   sendBtn.disabled = unavailable;
   summarizeBtn.disabled = unavailable;
   issuesBtn.disabled = unavailable;
-}
-
-async function upload() {
-  const file = fileInput.files[0];
-  if (!file) return setStatus("Choose a PDF first", "error");
-  if (!file.name.toLowerCase().endsWith(".pdf")) return setStatus("Only PDF files are allowed", "error");
-  if (file.size > MAX_MB * 1024 * 1024) return setStatus(`File is too large (max ${MAX_MB} MB)`, "error");
-  const formData = new FormData();
-  formData.append("file", file);
-  uploadBtn.disabled = true;
-  setStatus("Uploading and starting PDF indexing…");
-  try {
-    const response = await fetch("/documents", { method: "POST", body: formData });
-    const data = await response.json().catch(() => null);
-    if (!response.ok) return setStatus(`Error: ${errorText(data)}`, "error");
-    setStatus(`Uploaded ${data.name}. Extracting and indexing text…`, "ok");
-    libraryButton.href = "/documents/library";
-    preferredScope = data.doc_id;
-    fileInput.value = "";
-    fileName.textContent = "Click to choose a PDF";
-    await loadDocuments();
-  } catch {
-    setStatus("Could not reach the server. Is it running?", "error");
-  } finally {
-    uploadBtn.disabled = false;
-  }
 }
 
 async function loadDocuments() {

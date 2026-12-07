@@ -98,6 +98,11 @@ def home():
     return FileResponse(STATIC_DIR / "index.html")
 
 
+@app.get("/upload")
+def upload_page():
+    return FileResponse(STATIC_DIR / "upload.html", headers={"Cache-Control": "no-store"})
+
+
 @app.post("/documents")
 def upload_document(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
     if not file.filename or not file.filename.lower().endswith(".pdf"):

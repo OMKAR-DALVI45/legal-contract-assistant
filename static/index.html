@@ -4,26 +4,46 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Legal Contract Assistant</title>
-  <link rel="stylesheet" href="/static/style.css?v=7">
+  <link rel="stylesheet" href="/static/style.css?v=10">
 </head>
 <body>
-  <main class="layout">
-    <section class="card documents-card" aria-labelledby="pageTitle">
-      <h1 id="pageTitle">Legal Contract Assistant</h1>
-      <p class="hint">Upload a contract PDF, then ask questions about its contents.</p>
-      <label class="file-box" for="fileInput">
-        <span id="fileName">Click to choose a PDF</span>
-        <input type="file" id="fileInput" accept="application/pdf,.pdf" hidden>
-      </label>
-      <button class="btn" id="uploadButton" type="button">Upload PDF</button>
-      <p id="uploadStatus" class="status" aria-live="polite"></p>
-      <label class="scope-label" for="chatScope">Choose a PDF for Q&amp;A and summary</label>
+  <header class="app-header">
+    <a class="app-brand" href="/">Legal Contract Assistant</a>
+    <nav class="app-nav" aria-label="Main navigation">
+      <a href="/" aria-current="page">Assistant</a>
+      <a href="/upload">Upload</a>
+      <a href="/compare">Compare</a>
+      <a href="/documents/library">Documents</a>
+    </nav>
+  </header>
+  <section class="home-hero" aria-labelledby="pageTitle">
+    <div class="hero-copy">
+      <span class="eyebrow">YOUR CONTRACT WORKSPACE</span>
+      <h1 id="pageTitle">Review contracts with clarity.</h1>
+      <p>Ask grounded questions, understand key terms, and spot clauses that may need a closer look.</p>
+    </div>
+    <div class="hero-points" aria-label="Assistant capabilities">
+      <span><b>01</b> Ask questions</span>
+      <span><b>02</b> Summarize terms</span>
+      <span><b>03</b> Flag issues</span>
+    </div>
+  </section>
+  <main class="workspace-grid">
+    <section class="card documents-card workspace-card" aria-labelledby="reviewTitle">
+      <div class="section-heading">
+        <span class="section-index">DOCUMENT REVIEW</span>
+        <h2 id="reviewTitle">Start with a contract</h2>
+        <p class="small-hint">Choose an indexed PDF to review its contents.</p>
+      </div>
+      <label class="scope-label" for="chatScope">Choose a PDF for Q&amp;A, summary, and issue review</label>
       <select id="chatScope" class="scope-select" disabled>
         <option>Loading documents…</option>
       </select>
       <p id="scopeStatus" class="small-hint" aria-live="polite">Loading document choices…</p>
-      <button class="btn" id="summarizeButton" type="button" disabled>Summarize selected PDF</button>
-      <button class="btn review-button" id="issuesButton" type="button" disabled>Flag potential issues</button>
+      <div class="review-actions">
+        <button class="btn" id="summarizeButton" type="button" disabled>Summarize contract</button>
+        <button class="btn outline-button" id="issuesButton" type="button" disabled>Flag potential issues</button>
+      </div>
       <section id="summaryResult" class="summary-result" aria-live="polite" hidden>
         <h2 id="summaryTitle">Summary</h2>
         <p id="summaryText"></p>
@@ -34,23 +54,27 @@
         <p id="issuesText"></p>
         <p class="summary-note">Findings are text-based review prompts with page references, not legal advice. A qualified reviewer should assess them in context.</p>
       </section>
-      <a class="btn library-link" id="libraryButton" href="/documents/library">View uploaded documents</a>
-      <a class="btn library-link" href="/compare">Compare documents</a>
     </section>
-    <section class="card chat-card" aria-labelledby="chatTitle">
-      <h2 id="chatTitle">Ask about your documents</h2>
-      <p class="small-hint">Questions search only the selected PDF and include page references.</p>
+    <section class="card chat-card workspace-card" aria-labelledby="chatTitle">
+      <div class="section-heading chat-heading">
+        <span class="section-index">ASK A QUESTION</span>
+        <h2 id="chatTitle">What would you like to know?</h2>
+        <p class="small-hint">Answers use the selected contract and include page references.</p>
+      </div>
       <div id="chatMessages" class="chat-messages" aria-live="polite">
-        <p class="welcome">Upload a text-based PDF to start chatting. Scanned PDFs need OCR.</p>
+        <div class="welcome-card">
+          <span class="welcome-mark" aria-hidden="true">Q</span>
+          <p><strong>Your contract, in context.</strong><br>Ask about obligations, payment, renewal, termination, or any clause that matters to you.</p>
+        </div>
       </div>
       <form id="chatForm" class="chat-form">
         <label class="sr-only" for="questionInput">Your question</label>
         <textarea id="questionInput" rows="2" maxlength="2000" placeholder="Ask a question about an uploaded contract…" required></textarea>
         <button id="sendButton" class="btn" type="submit" disabled>Ask</button>
       </form>
-      <p class="disclaimer">Document analysis only; this is not legal advice.</p>
+      <p class="disclaimer">Answers are grounded in retrieved text. Document analysis only; not legal advice.</p>
     </section>
   </main>
-  <script src="/static/app.js?v=6"></script>
+  <script src="/static/app.js?v=7"></script>
 </body>
 </html>

@@ -8,6 +8,7 @@ class ChatRequest(BaseModel):
 
 class Source(BaseModel):
     citation: int
+    source_id: str
     document_id: str
     document_name: str
     page: int

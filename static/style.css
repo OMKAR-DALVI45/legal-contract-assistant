@@ -81,8 +81,23 @@ h1 { margin: 0 0 6px; font-size: 1.5rem; } h2 { margin: 20px 0 8px; font-size: 1
 .welcome-mark { width: 48px; height: 48px; display: grid; place-items: center; border: 1px solid color-mix(in srgb, var(--primary) 25%, var(--border)); border-radius: 15px; color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, var(--card)); font-size: 1.2rem; font-weight: 750; }
 .message { max-width: 92%; margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; overflow-wrap: anywhere; }
 .message p { margin: 0; white-space: pre-wrap; } .user-message { margin-left: auto; background: color-mix(in srgb, var(--primary) 18%, var(--card)); }
+.formatted-answer { line-height: 1.65; }
+.formatted-answer p { margin: 0 0 10px; white-space: normal; }
+.formatted-answer p:last-child { margin-bottom: 0; }
+.formatted-answer h3, .formatted-answer h4 { margin: 12px 0 6px; line-height: 1.35; }
+.formatted-answer h3:first-child, .formatted-answer h4:first-child { margin-top: 0; }
+.formatted-answer ul, .formatted-answer ol { margin: 4px 0 12px; padding-left: 22px; }
+.formatted-answer li { padding-left: 3px; margin: 4px 0; }
+.formatted-answer code { padding: 1px 5px; border-radius: 5px; background: color-mix(in srgb, var(--border) 65%, var(--card)); font-size: .9em; }
+.answer-citation { display: inline-block; margin-inline: 2px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--primary) 24%, var(--border)); border-radius: 5px; color: var(--primary); font-size: .82em; font-weight: 700; white-space: nowrap; }
 .assistant-message { background: color-mix(in srgb, var(--border) 45%, var(--card)); }
-.sources { margin: 12px 0 0; padding-left: 20px; color: var(--muted); font-size: .85rem; } .sources li { margin-top: 7px; }
+.source-disclosure { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); }
+.source-disclosure summary { width: fit-content; color: var(--primary); font-size: .88rem; font-weight: 700; cursor: pointer; }
+.sources { display: grid; gap: 12px; margin: 10px 0 0; padding-left: 20px; color: var(--muted); font-size: .85rem; }
+.source-reference { margin-right: 7px; color: var(--primary); font-weight: 750; text-decoration: none; }
+.source-reference:hover, .source-reference:focus-visible { text-decoration: underline; }
+.source-metadata { font-weight: 650; }
+.sources blockquote { margin: 5px 0 0; padding: 8px 10px; border-left: 2px solid var(--border); border-radius: 0 6px 6px 0; background: color-mix(in srgb, var(--border) 24%, var(--card)); line-height: 1.5; }
 .summary-note { margin: 10px 0 0 !important; color: var(--muted); font-size: .82rem; }
 .chat-form { display: grid; grid-template-columns: 1fr auto; gap: 10px; margin-top: 14px; }
 .chat-form textarea { resize: vertical; min-height: 48px; padding: 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--card); color: var(--text); font: inherit; }

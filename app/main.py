@@ -4,7 +4,7 @@ from pathlib import Path
 from threading import RLock
 
 from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 #from openai import APIError
 from sqlalchemy.exc import SQLAlchemyError
@@ -23,6 +23,7 @@ from app.rag import (
     answer_question,
     clear_index,
     compare_documents,
+    highlight_source_pdf,
     index_pdf,
     indexed_document_ids,
     review_document_issues,
@@ -206,6 +207,34 @@ def select_document(document_id: str):
         raise HTTPException(503, "Could not load the selected document") from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+@app.get("/documents/{document_id}/sources/{source_id}/highlight")
+def open_highlighted_source(document_id: str, source_id: str):
+    try:
+        with INDEX_LOCK:
+            document = _activate_document(document_id)
+            pdf_content = highlight_source_pdf(
+                document_id,
+                source_id,
+                document["content"],
+            )
+        return Response(
+            content=pdf_content,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": 'inline; filename="contract-source.pdf"',
+                "Cache-Control": "no-store",
+            },
+        )
+    except HTTPException:
+        raise
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "Could not load the selected document") from exc
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(503, str(exc)) from exc
 

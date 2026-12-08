@@ -222,15 +222,124 @@ async function reviewSelectedDocument() {
   }
 }
 
-function addMessage(text, kind) {
+function addMessage(text, kind, formatted = false, sources = []) {
   const message = document.createElement("div");
   message.className = `message ${kind}`;
-  const body = document.createElement("p");
-  body.textContent = text;
+  const body = document.createElement(formatted ? "div" : "p");
+  if (formatted) {
+    body.className = "formatted-answer";
+    renderAssistantAnswer(body, text, sources);
+  } else {
+    body.textContent = text;
+  }
   message.appendChild(body);
   messagesEl.appendChild(message);
   messagesEl.scrollTop = messagesEl.scrollHeight;
   return message;
+}
+
+function sourcePdfUrl(source) {
+  return `/documents/${encodeURIComponent(source.document_id)}/sources/${encodeURIComponent(source.source_id)}/highlight#page=${source.page}`;
+}
+
+function appendInlineFormatting(parent, text, sources) {
+  const tokenPattern = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*]+\*|_[^_]+_|\[(?:p\.\s*\d+|\d+)\])/g;
+  let cursor = 0;
+  for (const match of text.matchAll(tokenPattern)) {
+    if (match.index > cursor) parent.appendChild(document.createTextNode(text.slice(cursor, match.index)));
+    const token = match[0];
+    let element;
+    let content;
+    if (token.startsWith("**") || token.startsWith("__")) {
+      element = document.createElement("strong");
+      content = token.slice(2, -2);
+    } else if (token.startsWith("*") || token.startsWith("_")) {
+      element = document.createElement("em");
+      content = token.slice(1, -1);
+    } else if (token.startsWith("`")) {
+      element = document.createElement("code");
+      content = token.slice(1, -1);
+    } else if (/^\[\d+\]$/.test(token)) {
+      const citationNumber = Number(token.slice(1, -1));
+      const source = sources.find(item => item.citation === citationNumber);
+      if (source?.source_id) {
+        element = document.createElement("a");
+        element.href = sourcePdfUrl(source);
+        element.target = "_blank";
+        element.rel = "noopener noreferrer";
+        element.title = `Open ${source.document_name}, page ${source.page}, with the cited text highlighted`;
+        element.setAttribute("aria-label", `Open source ${citationNumber} on page ${source.page} in the PDF`);
+      } else {
+        element = document.createElement("span");
+        element.className = "answer-citation";
+      }
+      content = token;
+    } else {
+      element = document.createElement("span");
+      element.className = "answer-citation";
+      content = token;
+    }
+    element.textContent = content;
+    parent.appendChild(element);
+    cursor = match.index + token.length;
+  }
+  if (cursor < text.length) parent.appendChild(document.createTextNode(text.slice(cursor)));
+}
+
+function renderAssistantAnswer(container, text, sources) {
+  const answer = document.createElement("div");
+  const lines = String(text || "").replace(/\r/g, "").split("\n");
+  let paragraph = [];
+  let list = null;
+
+  const flushParagraph = () => {
+    if (!paragraph.length) return;
+    const p = document.createElement("p");
+    appendInlineFormatting(p, paragraph.join(" "), sources);
+    answer.appendChild(p);
+    paragraph = [];
+  };
+  const closeList = () => { list = null; };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      flushParagraph();
+      closeList();
+      continue;
+    }
+
+    const heading = trimmed.match(/^(#{1,4})\s+(.+)$/);
+    if (heading) {
+      flushParagraph();
+      closeList();
+      const h = document.createElement(heading[1].length <= 2 ? "h3" : "h4");
+      appendInlineFormatting(h, heading[2], sources);
+      answer.appendChild(h);
+      continue;
+    }
+
+    const bullet = trimmed.match(/^(?:[-*•])\s+(.+)$/);
+    const numbered = trimmed.match(/^\d+[.)]\s+(.+)$/);
+    if (bullet || numbered) {
+      flushParagraph();
+      const listType = bullet ? "ul" : "ol";
+      if (!list || list.tagName.toLowerCase() !== listType) {
+        closeList();
+        list = document.createElement(listType);
+        answer.appendChild(list);
+      }
+      const item = document.createElement("li");
+      appendInlineFormatting(item, (bullet || numbered)[1], sources);
+      list.appendChild(item);
+      continue;
+    }
+
+    closeList();
+    paragraph.push(trimmed);
+  }
+  flushParagraph();
+  container.replaceChildren(answer);
 }
 
 chatForm.addEventListener("submit", async event => {
@@ -261,16 +370,33 @@ chatForm.addEventListener("submit", async event => {
       addMessage(errorText(data), "assistant-message error-message");
       return;
     }
-    const answer = addMessage(data.answer, "assistant-message");
+    const answer = addMessage(data.answer, "assistant-message", true, data.sources || []);
     if (data.sources?.length) {
+      const disclosure = document.createElement("details");
+      disclosure.className = "source-disclosure";
+      const disclosureLabel = document.createElement("summary");
+      disclosureLabel.textContent = `View sources (${data.sources.length})`;
       const sourceList = document.createElement("ul");
       sourceList.className = "sources";
       for (const source of data.sources) {
         const item = document.createElement("li");
-        item.textContent = `[${source.citation}] ${source.document_name}, page ${source.page} (${source.content_type || "text"}): ${source.excerpt}`;
+        const reference = document.createElement("a");
+        reference.className = "source-reference";
+        reference.textContent = `[${source.citation}]`;
+        reference.href = sourcePdfUrl(source);
+        reference.target = "_blank";
+        reference.rel = "noopener noreferrer";
+        reference.title = `Open ${source.document_name}, page ${source.page}, with the cited text highlighted`;
+        const metadata = document.createElement("span");
+        metadata.className = "source-metadata";
+        metadata.textContent = `${source.document_name}, page ${source.page} (${source.content_type || "text"})`;
+        const excerpt = document.createElement("blockquote");
+        excerpt.textContent = source.excerpt;
+        item.append(reference, metadata, excerpt);
         sourceList.appendChild(item);
       }
-      answer.appendChild(sourceList);
+      disclosure.append(disclosureLabel, sourceList);
+      answer.appendChild(disclosure);
       messagesEl.scrollTop = messagesEl.scrollHeight;
     }
   } catch {

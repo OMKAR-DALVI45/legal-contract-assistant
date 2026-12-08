@@ -5,9 +5,6 @@ const chatScope = document.getElementById("chatScope");
 const scopeStatus = document.getElementById("scopeStatus");
 const summarizeBtn = document.getElementById("summarizeButton");
 const issuesBtn = document.getElementById("issuesButton");
-const summaryResult = document.getElementById("summaryResult");
-const summaryTitle = document.getElementById("summaryTitle");
-const summaryText = document.getElementById("summaryText");
 const issuesResult = document.getElementById("issuesResult");
 const issuesTitle = document.getElementById("issuesTitle");
 const issuesText = document.getElementById("issuesText");
@@ -160,10 +157,7 @@ async function summarizeSelectedDocument() {
   const documentId = chatScope.value;
   if (!documentId || summarizeBtn.disabled) return;
   const doc = documents.find(item => item.id === documentId);
-  summaryResult.hidden = false;
-  summaryTitle.textContent = `Summary of ${doc?.name || "selected PDF"}`;
-  summaryText.className = "summary-output pending";
-  summaryText.textContent = "Generating summary…";
+  const pending = addMessage(`Summarizing ${doc?.name || "the selected contract"}…`, "assistant-message pending");
   summaryPending = true;
   chatScope.disabled = true;
   syncChatAvailability();
@@ -171,17 +165,26 @@ async function summarizeSelectedDocument() {
     const response = await fetch(`/documents/${encodeURIComponent(documentId)}/summary`, { method: "POST" });
     const data = await response.json().catch(() => null);
     if (!response.ok) {
-      summaryText.className = "summary-output error-message";
-      summaryText.textContent = errorText(data);
+      pending.className = "message assistant-message error-message";
+      pending.textContent = errorText(data);
       return;
     }
-    summaryTitle.textContent = `Summary of ${data.document_name}`;
-    summaryText.className = "summary-output";
-    summaryText.textContent = data.summary;
-    summaryResult.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    pending.className = "message assistant-message summary-message";
+    pending.replaceChildren();
+    const title = document.createElement("h3");
+    title.className = "chat-result-title";
+    title.textContent = `Summary of ${data.document_name}`;
+    const formatted = document.createElement("div");
+    formatted.className = "formatted-answer";
+    renderAssistantAnswer(formatted, data.summary, []);
+    const note = document.createElement("p");
+    note.className = "summary-note";
+    note.textContent = "Page references are included where available. Document analysis only; not legal advice.";
+    pending.append(title, formatted, note);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
   } catch {
-    summaryText.className = "summary-output error-message";
-    summaryText.textContent = "Could not reach the summary service. Check that the backend is running.";
+    pending.className = "message assistant-message error-message";
+    pending.textContent = "Could not reach the summary service. Check that the backend is running.";
   } finally {
     summaryPending = false;
     chatScope.disabled = false;
@@ -209,8 +212,8 @@ async function reviewSelectedDocument() {
       return;
     }
     issuesTitle.textContent = `Potential issues in ${data.document_name}`;
-    issuesText.className = "summary-output";
-    issuesText.textContent = data.issues;
+    issuesText.className = "summary-output formatted-answer";
+    renderAssistantAnswer(issuesText, data.issues, []);
     issuesResult.scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch {
     issuesText.className = "summary-output error-message";
@@ -236,110 +239,6 @@ function addMessage(text, kind, formatted = false, sources = []) {
   messagesEl.appendChild(message);
   messagesEl.scrollTop = messagesEl.scrollHeight;
   return message;
-}
-
-function sourcePdfUrl(source) {
-  return `/documents/${encodeURIComponent(source.document_id)}/sources/${encodeURIComponent(source.source_id)}/highlight#page=${source.page}`;
-}
-
-function appendInlineFormatting(parent, text, sources) {
-  const tokenPattern = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*]+\*|_[^_]+_|\[(?:p\.\s*\d+|\d+)\])/g;
-  let cursor = 0;
-  for (const match of text.matchAll(tokenPattern)) {
-    if (match.index > cursor) parent.appendChild(document.createTextNode(text.slice(cursor, match.index)));
-    const token = match[0];
-    let element;
-    let content;
-    if (token.startsWith("**") || token.startsWith("__")) {
-      element = document.createElement("strong");
-      content = token.slice(2, -2);
-    } else if (token.startsWith("*") || token.startsWith("_")) {
-      element = document.createElement("em");
-      content = token.slice(1, -1);
-    } else if (token.startsWith("`")) {
-      element = document.createElement("code");
-      content = token.slice(1, -1);
-    } else if (/^\[\d+\]$/.test(token)) {
-      const citationNumber = Number(token.slice(1, -1));
-      const source = sources.find(item => item.citation === citationNumber);
-      if (source?.source_id) {
-        element = document.createElement("a");
-        element.href = sourcePdfUrl(source);
-        element.target = "_blank";
-        element.rel = "noopener noreferrer";
-        element.title = `Open ${source.document_name}, page ${source.page}, with the cited text highlighted`;
-        element.setAttribute("aria-label", `Open source ${citationNumber} on page ${source.page} in the PDF`);
-      } else {
-        element = document.createElement("span");
-        element.className = "answer-citation";
-      }
-      content = token;
-    } else {
-      element = document.createElement("span");
-      element.className = "answer-citation";
-      content = token;
-    }
-    element.textContent = content;
-    parent.appendChild(element);
-    cursor = match.index + token.length;
-  }
-  if (cursor < text.length) parent.appendChild(document.createTextNode(text.slice(cursor)));
-}
-
-function renderAssistantAnswer(container, text, sources) {
-  const answer = document.createElement("div");
-  const lines = String(text || "").replace(/\r/g, "").split("\n");
-  let paragraph = [];
-  let list = null;
-
-  const flushParagraph = () => {
-    if (!paragraph.length) return;
-    const p = document.createElement("p");
-    appendInlineFormatting(p, paragraph.join(" "), sources);
-    answer.appendChild(p);
-    paragraph = [];
-  };
-  const closeList = () => { list = null; };
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed) {
-      flushParagraph();
-      closeList();
-      continue;
-    }
-
-    const heading = trimmed.match(/^(#{1,4})\s+(.+)$/);
-    if (heading) {
-      flushParagraph();
-      closeList();
-      const h = document.createElement(heading[1].length <= 2 ? "h3" : "h4");
-      appendInlineFormatting(h, heading[2], sources);
-      answer.appendChild(h);
-      continue;
-    }
-
-    const bullet = trimmed.match(/^(?:[-*•])\s+(.+)$/);
-    const numbered = trimmed.match(/^\d+[.)]\s+(.+)$/);
-    if (bullet || numbered) {
-      flushParagraph();
-      const listType = bullet ? "ul" : "ol";
-      if (!list || list.tagName.toLowerCase() !== listType) {
-        closeList();
-        list = document.createElement(listType);
-        answer.appendChild(list);
-      }
-      const item = document.createElement("li");
-      appendInlineFormatting(item, (bullet || numbered)[1], sources);
-      list.appendChild(item);
-      continue;
-    }
-
-    closeList();
-    paragraph.push(trimmed);
-  }
-  flushParagraph();
-  container.replaceChildren(answer);
 }
 
 chatForm.addEventListener("submit", async event => {

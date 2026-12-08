@@ -60,6 +60,7 @@ form.addEventListener("submit", async event => {
   statusEl.className = "status";
   statusEl.textContent = "Comparing contract terms…";
   result.hidden = false;
+  comparisonText.className = "pending";
   comparisonText.textContent = "Analyzing the selected documents…";
   sourceList.replaceChildren();
   try {
@@ -71,7 +72,8 @@ form.addEventListener("submit", async event => {
     const data = await response.json().catch(() => null);
     if (!response.ok) throw new Error(errorText(data));
     resultTitle.textContent = `${data.document_a_name} vs. ${data.document_b_name}`;
-    comparisonText.textContent = data.comparison;
+    comparisonText.className = "formatted-answer";
+    renderAssistantAnswer(comparisonText, data.comparison, []);
     for (const source of data.sources || []) {
       const item = document.createElement("li");
       item.textContent = `[${source.label}${(data.sources.filter(s => s.label === source.label).indexOf(source) + 1)}] ${source.document_name}, page ${source.page} (${source.content_type}): ${source.excerpt}`;
@@ -80,6 +82,7 @@ form.addEventListener("submit", async event => {
     statusEl.textContent = "Comparison complete.";
     result.scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (error) {
+    comparisonText.className = "error-message";
     comparisonText.textContent = error.message || "Could not complete the comparison.";
     statusEl.className = "status error";
     statusEl.textContent = "Comparison failed.";

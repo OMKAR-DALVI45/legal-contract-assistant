@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Legal Contract Assistant</title>
-  <link rel="stylesheet" href="/static/style.css?v=13">
+  <link rel="stylesheet" href="/static/style.css?v=15">
 </head>
 <body>
   <header class="app-header">
@@ -44,14 +44,9 @@
         <button class="btn" id="summarizeButton" type="button" disabled>Summarize contract</button>
         <button class="btn outline-button" id="issuesButton" type="button" disabled>Flag potential issues</button>
       </div>
-      <section id="summaryResult" class="summary-result" aria-live="polite" hidden>
-        <h2 id="summaryTitle">Summary</h2>
-        <p id="summaryText"></p>
-        <p class="summary-note">Summary includes page references where available. Document analysis only; not legal advice.</p>
-      </section>
       <section id="issuesResult" class="summary-result" aria-live="polite" hidden>
         <h2 id="issuesTitle">Potential issues</h2>
-        <p id="issuesText"></p>
+        <div id="issuesText"></div>
         <p class="summary-note">Findings are text-based review prompts with page references, not legal advice. A qualified reviewer should assess them in context.</p>
       </section>
     </section>
@@ -75,6 +70,7 @@
       <p class="disclaimer">Answers are grounded in retrieved text. Document analysis only; not legal advice.</p>
     </section>
   </main>
-  <script src="/static/app.js?v=10"></script>
+  <script src="/static/format.js?v=1"></script>
+  <script src="/static/app.js?v=14"></script>
 </body>
 </html>

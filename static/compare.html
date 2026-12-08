@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Compare Contracts | Legal Contract Assistant</title>
-  <link rel="stylesheet" href="/static/style.css?v=9">
+  <link rel="stylesheet" href="/static/style.css?v=14">
 </head>
 <body>
   <header class="app-header">
@@ -30,13 +30,14 @@
       <p id="compareStatus" class="status" aria-live="polite"></p>
       <section id="comparisonResult" class="summary-result" aria-live="polite" hidden>
         <h2 id="resultTitle">Comparison</h2>
-        <p id="comparisonText"></p>
+        <div id="comparisonText"></div>
         <h2>Source excerpts</h2>
         <ul id="comparisonSources" class="comparison-sources"></ul>
         <p class="summary-note">Document analysis only; this is not legal advice. A missing excerpt does not establish that a term is absent from the full contract.</p>
       </section>
     </section>
   </main>
-  <script src="/static/compare.js?v=2"></script>
+  <script src="/static/format.js?v=1"></script>
+  <script src="/static/compare.js?v=4"></script>
 </body>
 </html>

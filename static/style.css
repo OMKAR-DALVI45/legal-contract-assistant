@@ -91,7 +91,7 @@ h1 { margin: 0 0 6px; font-size: 1.5rem; } h2 { margin: 20px 0 8px; font-size: 1
 .answer-citation { display: inline-block; margin-inline: 2px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--primary) 24%, var(--border)); border-radius: 5px; color: var(--primary); font-size: .82em; font-weight: 700; white-space: nowrap; }
 .assistant-message { background: color-mix(in srgb, var(--border) 45%, var(--card)); }
 .chat-result-title { margin: 0 0 10px; font-size: 1.05rem; }
-.summary-message .summary-note { margin-top: 12px !important; }
+.result-message .summary-note { margin-top: 12px !important; }
 .source-disclosure { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); }
 .source-disclosure summary { width: fit-content; color: var(--primary); font-size: .88rem; font-weight: 700; cursor: pointer; }
 .sources { display: grid; gap: 12px; margin: 10px 0 0; padding-left: 20px; color: var(--muted); font-size: .85rem; }

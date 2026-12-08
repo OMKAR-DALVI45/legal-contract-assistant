@@ -5,9 +5,6 @@ const chatScope = document.getElementById("chatScope");
 const scopeStatus = document.getElementById("scopeStatus");
 const summarizeBtn = document.getElementById("summarizeButton");
 const issuesBtn = document.getElementById("issuesButton");
-const issuesResult = document.getElementById("issuesResult");
-const issuesTitle = document.getElementById("issuesTitle");
-const issuesText = document.getElementById("issuesText");
 const messagesEl = document.getElementById("chatMessages");
 
 let documents = [];
@@ -169,7 +166,7 @@ async function summarizeSelectedDocument() {
       pending.textContent = errorText(data);
       return;
     }
-    pending.className = "message assistant-message summary-message";
+    pending.className = "message assistant-message result-message";
     pending.replaceChildren();
     const title = document.createElement("h3");
     title.className = "chat-result-title";
@@ -196,10 +193,7 @@ async function reviewSelectedDocument() {
   const documentId = chatScope.value;
   if (!documentId || issuesBtn.disabled) return;
   const doc = documents.find(item => item.id === documentId);
-  issuesResult.hidden = false;
-  issuesTitle.textContent = `Potential issues in ${doc?.name || "selected PDF"}`;
-  issuesText.className = "summary-output pending";
-  issuesText.textContent = "Reviewing contract text for evidence-backed issues…";
+  const pending = addMessage(`Reviewing ${doc?.name || "the selected contract"} for potential issues…`, "assistant-message pending");
   issuesPending = true;
   chatScope.disabled = true;
   syncChatAvailability();
@@ -207,17 +201,26 @@ async function reviewSelectedDocument() {
     const response = await fetch(`/documents/${encodeURIComponent(documentId)}/issues`, { method: "POST" });
     const data = await response.json().catch(() => null);
     if (!response.ok) {
-      issuesText.className = "summary-output error-message";
-      issuesText.textContent = errorText(data);
+      pending.className = "message assistant-message error-message";
+      pending.textContent = errorText(data);
       return;
     }
-    issuesTitle.textContent = `Potential issues in ${data.document_name}`;
-    issuesText.className = "summary-output formatted-answer";
-    renderAssistantAnswer(issuesText, data.issues, []);
-    issuesResult.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    pending.className = "message assistant-message result-message";
+    pending.replaceChildren();
+    const title = document.createElement("h3");
+    title.className = "chat-result-title";
+    title.textContent = `Potential issues in ${data.document_name}`;
+    const formatted = document.createElement("div");
+    formatted.className = "formatted-answer";
+    renderAssistantAnswer(formatted, data.issues, []);
+    const note = document.createElement("p");
+    note.className = "summary-note";
+    note.textContent = "These are text-based review prompts, not legal advice. Assess each finding in context.";
+    pending.append(title, formatted, note);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
   } catch {
-    issuesText.className = "summary-output error-message";
-    issuesText.textContent = "Could not reach the issue review service. Check that the backend is running.";
+    pending.className = "message assistant-message error-message";
+    pending.textContent = "Could not reach the issue review service. Check that the backend is running.";
   } finally {
     issuesPending = false;
     chatScope.disabled = false;

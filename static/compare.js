@@ -29,7 +29,7 @@ function fillSelect(select, docs, placeholder) {
 
 async function loadDocuments() {
   try {
-    const response = await fetch("/documents", { cache: "no-store" });
+    const response = await appFetch("/documents", { cache: "no-store" });
     if (!response.ok) throw new Error("Could not load uploaded documents.");
     const documents = await response.json();
     const ready = documents.filter(doc => doc.status === "ready");
@@ -64,7 +64,7 @@ form.addEventListener("submit", async event => {
   comparisonText.textContent = "Analyzing the selected documents…";
   sourceList.replaceChildren();
   try {
-    const response = await fetch("/compare", {
+    const response = await appFetch("/compare", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ document_a_id: selectA.value, document_b_id: selectB.value }),

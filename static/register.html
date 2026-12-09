@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Create account | Legal Contract Assistant</title>
+  <link rel="stylesheet" href="/static/style.css?v=17">
+</head>
+<body class="auth-page">
+  <header class="auth-brand"><a class="app-brand" href="/register">Legal Contract Assistant</a></header>
+  <main class="auth-layout">
+    <section class="card auth-card" aria-labelledby="authTitle">
+      <span class="eyebrow">PRIVATE CONTRACT WORKSPACE</span>
+      <h1 id="authTitle">Create your account</h1>
+      <p class="small-hint">Your uploaded contracts are kept with your account.</p>
+      <form id="authForm" data-mode="register" class="auth-form">
+        <label for="email">Email address</label>
+        <input id="email" name="email" type="email" maxlength="254" autocomplete="email" required>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+        <span class="field-hint">Use 12–128 characters.</span>
+        <label for="confirmPassword">Confirm password</label>
+        <input id="confirmPassword" name="confirmPassword" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+        <p id="authStatus" class="status" aria-live="polite"></p>
+        <button id="authSubmit" class="btn auth-submit" type="submit">Create account</button>
+      </form>
+      <p class="auth-switch">Already have an account? <a href="/login">Sign in</a></p>
+    </section>
+  </main>
+  <script src="/static/auth-client.js?v=2"></script>
+  <script src="/static/auth-pages.js?v=1"></script>
+</body>
+</html>

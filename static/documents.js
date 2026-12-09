@@ -4,7 +4,7 @@ let pollTimer = null;
 
 async function loadDocuments() {
   try {
-    const response = await fetch("/documents", { cache: "no-store" });
+    const response = await appFetch("/documents", { cache: "no-store" });
     if (!response.ok) throw new Error("Could not load documents");
     const documents = await response.json();
     docList.replaceChildren();

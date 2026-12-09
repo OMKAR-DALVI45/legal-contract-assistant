@@ -25,7 +25,7 @@ uploadButton.addEventListener("click", async () => {
   uploadButton.disabled = true;
   setStatus("Uploading PDF…");
   try {
-    const response = await fetch("/documents", { method: "POST", body: formData });
+    const response = await appFetch("/documents", { method: "POST", body: formData });
     const data = await response.json().catch(() => null);
     if (!response.ok) {
       const detail = typeof data?.detail === "string" ? data.detail : "The upload could not be completed.";

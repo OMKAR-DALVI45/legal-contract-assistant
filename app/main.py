@@ -1,22 +1,46 @@
 import logging
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from secrets import compare_digest, token_urlsafe
 from threading import RLock
 
-from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi import BackgroundTasks, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 #from openai import APIError
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from app.auth import (
+    COOKIE_SECURE,
+    CSRF_COOKIE,
+    SESSION_COOKIE,
+    SESSION_TTL_SECONDS,
+    csrf_token_for_session,
+    hash_password,
+    hash_session_token,
+    is_valid_email,
+    is_valid_registration_password,
+    login_rate_limiter,
+    new_session_token,
+    normalize_email,
+    password_hash_needs_rehash,
+    verify_password,
+)
 from app.database import (
     close_database,
+    create_session,
+    create_user,
+    delete_session,
     get_document,
     get_document_content,
+    get_session_user,
+    get_user_by_email,
     initialize_database,
     list_documents as query_documents,
     save_document,
     set_document_status,
+    update_user_password_hash,
 )
 from app.rag import (
     APIError,
@@ -29,7 +53,7 @@ from app.rag import (
     review_document_issues,
     summarize_document,
 )
-from app.schemas import ChatRequest, ChatResponse, CompareRequest
+from app.schemas import AuthCredentials, ChatRequest, ChatResponse, CompareRequest
 
 logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -38,8 +62,8 @@ MAX_MB = 20
 INDEX_LOCK = RLock()
 
 
-def _activate_document(document_id: str) -> dict:
-    document = get_document_content(document_id)
+def _activate_document(document_id: str, owner_id: str | None = None) -> dict:
+    document = get_document_content(document_id, owner_id)
     if not document:
         raise HTTPException(404, "Document not found")
     if document["status"] != "ready":
@@ -80,6 +104,178 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Legal Contract Assistant", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
+PUBLIC_PATHS = {
+    "/login",
+    "/register",
+    "/auth/csrf",
+    "/auth/login",
+    "/auth/register",
+    "/auth/logout",
+}
+AUTH_PAGES = {"/", "/upload", "/compare", "/documents/library"}
+GUEST_CSRF_PATHS = {"/auth/login", "/auth/register"}
+
+
+@app.middleware("http")
+async def authenticate_requests(request: Request, call_next):
+    path = request.url.path
+    if path == "/static" or path.startswith("/static/"):
+        # HTML entry points must only be served through the protected routes
+        # below; the static mount is intentionally public for CSS and JS.
+        if path.lower().endswith((".html", ".htm")):
+            return Response(status_code=404)
+        return await call_next(request)
+
+    session_token = request.cookies.get(SESSION_COOKIE)
+    authenticated_user_id = None
+    if path not in PUBLIC_PATHS:
+        if session_token:
+            authenticated_user_id = get_session_user(hash_session_token(session_token))
+        if not authenticated_user_id:
+            if path in AUTH_PAGES and request.method == "GET":
+                response = RedirectResponse("/login", status_code=303)
+            else:
+                response = JSONResponse(
+                    status_code=401,
+                    content={"detail": "Sign in to access the Legal Assistant."},
+                )
+            response.delete_cookie(SESSION_COOKIE, path="/", secure=COOKIE_SECURE, httponly=True, samesite="lax")
+            return response
+        request.state.user_id = authenticated_user_id
+
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        if path in GUEST_CSRF_PATHS:
+            expected_csrf = request.cookies.get(CSRF_COOKIE, "")
+        else:
+            expected_csrf = csrf_token_for_session(session_token) if session_token else ""
+        supplied_csrf = request.headers.get("X-CSRF-Token", "")
+        if not expected_csrf or not compare_digest(expected_csrf, supplied_csrf):
+            return JSONResponse(status_code=403, content={"detail": "CSRF validation failed. Refresh the page and try again."})
+
+    response = await call_next(request)
+    if path not in {"/static"} and not path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/login")
+def login_page(request: Request):
+    token = request.cookies.get(SESSION_COOKIE)
+    if token and get_session_user(hash_session_token(token)):
+        return RedirectResponse("/", status_code=303)
+    return FileResponse(STATIC_DIR / "login.html", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/register")
+def registration_page(request: Request):
+    token = request.cookies.get(SESSION_COOKIE)
+    if token and get_session_user(hash_session_token(token)):
+        return RedirectResponse("/", status_code=303)
+    return FileResponse(STATIC_DIR / "register.html", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/auth/csrf")
+def issue_csrf_token(request: Request):
+    session_token = request.cookies.get(SESSION_COOKIE)
+    if session_token and get_session_user(hash_session_token(session_token)):
+        return {"csrf_token": csrf_token_for_session(session_token)}
+    csrf_token = request.cookies.get(CSRF_COOKIE) or token_urlsafe(32)
+    response = JSONResponse({"csrf_token": csrf_token})
+    response.set_cookie(
+        CSRF_COOKIE,
+        csrf_token,
+        httponly=False,
+        secure=COOKIE_SECURE,
+        samesite="strict",
+        max_age=SESSION_TTL_SECONDS,
+        path="/",
+    )
+    return response
+
+
+def _start_user_session(response: Response, user_id: str) -> None:
+    session_token = new_session_token()
+    expires_at = datetime.now(timezone.utc) + timedelta(seconds=SESSION_TTL_SECONDS)
+    create_session(user_id, hash_session_token(session_token), expires_at)
+    response.set_cookie(
+        SESSION_COOKIE,
+        session_token,
+        httponly=True,
+        secure=COOKIE_SECURE,
+        samesite="lax",
+        max_age=SESSION_TTL_SECONDS,
+        path="/",
+    )
+    response.delete_cookie(CSRF_COOKIE, path="/", secure=COOKIE_SECURE, samesite="strict")
+
+
+@app.post("/auth/register")
+def register_user(credentials: AuthCredentials):
+    email = normalize_email(credentials.email)
+    if not is_valid_email(email):
+        raise HTTPException(422, "Enter a valid email address.")
+    if not is_valid_registration_password(credentials.password):
+        raise HTTPException(422, "Password must be between 12 and 128 characters.")
+    password_hash = hash_password(credentials.password)
+    try:
+        user_id = create_user(email, password_hash)
+    except IntegrityError as exc:
+        raise HTTPException(409, "An account with this email already exists.") from exc
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "Could not create the account in PostgreSQL.") from exc
+    return {"user_id": user_id, "status": "registered"}
+
+
+@app.post("/auth/login")
+def login_user(credentials: AuthCredentials, request: Request):
+    email = normalize_email(credentials.email)
+    if not is_valid_email(email):
+        raise HTTPException(401, "Email or password is incorrect.")
+    ip_address = request.client.host if request.client else "unknown"
+    retry_after = login_rate_limiter.retry_after(ip_address, email)
+    if retry_after:
+        raise HTTPException(
+            429,
+            "Too many failed sign-in attempts. Wait before trying again.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    try:
+        user = get_user_by_email(email)
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "Could not load account details from PostgreSQL.") from exc
+    if not verify_password(user["password_hash"] if user else None, credentials.password):
+        login_rate_limiter.record_failure(ip_address, email)
+        raise HTTPException(401, "Email or password is incorrect.")
+
+    login_rate_limiter.clear_identity(ip_address, email)
+    if password_hash_needs_rehash(user["password_hash"]):
+        try:
+            update_user_password_hash(user["id"], hash_password(credentials.password))
+        except SQLAlchemyError as exc:
+            logger.exception("Could not rehash password for user %s", user["id"])
+            raise HTTPException(503, "Could not complete sign-in. Please try again.") from exc
+
+    response = JSONResponse({"status": "authenticated"})
+    try:
+        _start_user_session(response, user["id"])
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "Could not create a sign-in session.") from exc
+    return response
+
+
+@app.post("/auth/logout")
+def logout_user(request: Request):
+    session_token = request.cookies.get(SESSION_COOKIE)
+    if session_token:
+        try:
+            delete_session(hash_session_token(session_token))
+        except SQLAlchemyError as exc:
+            raise HTTPException(503, "Could not end the session. Please try again.") from exc
+    response = JSONResponse({"status": "signed_out"})
+    response.delete_cookie(SESSION_COOKIE, path="/", secure=COOKIE_SECURE, httponly=True, samesite="lax")
+    response.delete_cookie(CSRF_COOKIE, path="/", secure=COOKIE_SECURE, samesite="strict")
+    return response
+
 
 def process_document(document_id: str, filename: str, content: bytes) -> None:
     try:
@@ -105,7 +301,7 @@ def upload_page():
 
 
 @app.post("/documents")
-def upload_document(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
+def upload_document(background_tasks: BackgroundTasks, request: Request, file: UploadFile = File(...)):
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         file.file.close()
         raise HTTPException(400, "Only PDF files are allowed")
@@ -115,7 +311,7 @@ def upload_document(background_tasks: BackgroundTasks, file: UploadFile = File(.
         if len(content) > MAX_MB * 1024 * 1024:
             raise HTTPException(413, f"File is too large (max {MAX_MB} MB)")
         try:
-            document_id, _uploaded_at = save_document(file.filename, content)
+            document_id, _uploaded_at = save_document(file.filename, content, request.state.user_id)
         except SQLAlchemyError as exc:
             raise HTTPException(503, "Could not save the document to PostgreSQL") from exc
     finally:
@@ -126,9 +322,9 @@ def upload_document(background_tasks: BackgroundTasks, file: UploadFile = File(.
 
 
 @app.get("/documents")
-def get_documents():
+def get_documents(request: Request):
     try:
-        rows = query_documents()
+        rows = query_documents(request.state.user_id)
     except SQLAlchemyError as exc:
         raise HTTPException(503, "Could not load documents from PostgreSQL") from exc
     try:
@@ -164,10 +360,10 @@ def comparison_page():
 
 
 @app.post("/compare")
-def compare_uploaded_documents(request: CompareRequest):
+def compare_uploaded_documents(payload: CompareRequest, request: Request):
     try:
-        document_a = get_document_content(request.document_a_id)
-        document_b = get_document_content(request.document_b_id)
+        document_a = get_document_content(payload.document_a_id, request.state.user_id)
+        document_b = get_document_content(payload.document_b_id, request.state.user_id)
     except SQLAlchemyError as exc:
         raise HTTPException(503, "Could not load documents from PostgreSQL") from exc
     if not document_a or not document_b:
@@ -198,10 +394,10 @@ def compare_uploaded_documents(request: CompareRequest):
 
 
 @app.post("/documents/{document_id}/select")
-def select_document(document_id: str):
+def select_document(document_id: str, request: Request):
     try:
         with INDEX_LOCK:
-            document = _activate_document(document_id)
+            document = _activate_document(document_id, request.state.user_id)
         return {"document_id": document_id, "document_name": document["name"], "status": "ready"}
     except SQLAlchemyError as exc:
         raise HTTPException(503, "Could not load the selected document") from exc
@@ -212,10 +408,10 @@ def select_document(document_id: str):
 
 
 @app.get("/documents/{document_id}/sources/{source_id}/highlight")
-def open_highlighted_source(document_id: str, source_id: str):
+def open_highlighted_source(document_id: str, source_id: str, request: Request):
     try:
         with INDEX_LOCK:
-            document = _activate_document(document_id)
+            document = _activate_document(document_id, request.state.user_id)
             pdf_content = highlight_source_pdf(
                 document_id,
                 source_id,
@@ -240,9 +436,9 @@ def open_highlighted_source(document_id: str, source_id: str):
 
 
 @app.post("/documents/{document_id}/summary")
-def summarize_uploaded_document(document_id: str):
+def summarize_uploaded_document(document_id: str, request: Request):
     try:
-        document = get_document(document_id)
+        document = get_document(document_id, request.state.user_id)
     except SQLAlchemyError as exc:
         raise HTTPException(503, "Could not load the document from PostgreSQL") from exc
     if not document:
@@ -251,7 +447,7 @@ def summarize_uploaded_document(document_id: str):
         raise HTTPException(409, "The document must finish processing before it can be summarized")
     try:
         with INDEX_LOCK:
-            _activate_document(document_id)
+            _activate_document(document_id, request.state.user_id)
             summary = summarize_document(document_id)
         return {"document_id": document_id, "document_name": document["name"], "summary": summary}
     except ValueError as exc:
@@ -266,9 +462,9 @@ def summarize_uploaded_document(document_id: str):
 
 
 @app.post("/documents/{document_id}/issues")
-def review_uploaded_document_issues(document_id: str):
+def review_uploaded_document_issues(document_id: str, request: Request):
     try:
-        document = get_document(document_id)
+        document = get_document(document_id, request.state.user_id)
     except SQLAlchemyError as exc:
         raise HTTPException(503, "Could not load the document from PostgreSQL") from exc
     if not document:
@@ -277,7 +473,7 @@ def review_uploaded_document_issues(document_id: str):
         raise HTTPException(409, "The document must finish processing before issue review")
     try:
         with INDEX_LOCK:
-            _activate_document(document_id)
+            _activate_document(document_id, request.state.user_id)
             issues = review_document_issues(document_id)
         return {"document_id": document_id, "document_name": document["name"], "issues": issues}
     except ValueError as exc:
@@ -292,16 +488,16 @@ def review_uploaded_document_issues(document_id: str):
 
 
 @app.post("/chat", response_model=ChatResponse)
-def chat(request: ChatRequest):
-    question = request.question.strip()
+def chat(payload: ChatRequest, request: Request):
+    question = payload.question.strip()
     if not question:
         raise HTTPException(422, "Question cannot be blank")
-    if not request.document_id:
+    if not payload.document_id:
         raise HTTPException(422, "Select a PDF before asking a question")
     try:
         with INDEX_LOCK:
-            _activate_document(request.document_id)
-            return answer_question(question, document_id=request.document_id)
+            _activate_document(payload.document_id, request.state.user_id)
+            return answer_question(question, document_id=payload.document_id)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except SQLAlchemyError as exc:

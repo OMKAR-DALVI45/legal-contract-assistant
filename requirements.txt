@@ -7,3 +7,4 @@ pg8000
 chromadb
 pymupdf
 openai
+argon2-cffi>=23.1,<26

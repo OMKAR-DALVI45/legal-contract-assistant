@@ -39,7 +39,7 @@ function syncChatAvailability() {
 
 async function loadDocuments() {
   try {
-    const response = await fetch("/documents", { cache: "no-store" });
+    const response = await appFetch("/documents", { cache: "no-store" });
     if (!response.ok) throw new Error("Could not load documents");
     documents = await response.json();
     renderScopeOptions();
@@ -132,7 +132,7 @@ async function activateSelectedDocument() {
   updateScopeStatus();
   syncChatAvailability();
   try {
-    const response = await fetch(`/documents/${encodeURIComponent(documentId)}/select`, {
+    const response = await appFetch(`/documents/${encodeURIComponent(documentId)}/select`, {
       method: "POST",
       cache: "no-store",
     });
@@ -159,7 +159,7 @@ async function summarizeSelectedDocument() {
   chatScope.disabled = true;
   syncChatAvailability();
   try {
-    const response = await fetch(`/documents/${encodeURIComponent(documentId)}/summary`, { method: "POST" });
+    const response = await appFetch(`/documents/${encodeURIComponent(documentId)}/summary`, { method: "POST" });
     const data = await response.json().catch(() => null);
     if (!response.ok) {
       pending.className = "message assistant-message error-message";
@@ -198,7 +198,7 @@ async function reviewSelectedDocument() {
   chatScope.disabled = true;
   syncChatAvailability();
   try {
-    const response = await fetch(`/documents/${encodeURIComponent(documentId)}/issues`, { method: "POST" });
+    const response = await appFetch(`/documents/${encodeURIComponent(documentId)}/issues`, { method: "POST" });
     const data = await response.json().catch(() => null);
     if (!response.ok) {
       pending.className = "message assistant-message error-message";
@@ -258,7 +258,7 @@ chatForm.addEventListener("submit", async event => {
   const pendingText = `Searching ${selectedName || "the selected document"}…`;
   const pending = addMessage(pendingText, "assistant-message pending");
   try {
-    const response = await fetch("/chat", {
+    const response = await appFetch("/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

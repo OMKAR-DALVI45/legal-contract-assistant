@@ -24,3 +24,8 @@ class ChatResponse(BaseModel):
 class CompareRequest(BaseModel):
     document_a_id: str
     document_b_id: str
+
+
+class AuthCredentials(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=128)

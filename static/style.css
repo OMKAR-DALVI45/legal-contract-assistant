@@ -31,6 +31,23 @@ body { margin: 0; min-height: 100vh; padding: 32px 16px; background: var(--bg); 
 .app-nav a { padding: 9px 13px; border-radius: 9px; color: var(--muted); font-weight: 600; text-decoration: none; }
 .app-nav a:hover, .app-nav a:focus-visible { color: var(--text); background: color-mix(in srgb, var(--border) 55%, var(--card)); }
 .app-nav a[aria-current="page"] { color: #fff; background: var(--primary); }
+.app-nav .auth-signout { padding: 8px 12px; border: 1px solid var(--border); border-radius: 9px; color: var(--muted); background: transparent; font: inherit; font-size: .92rem; font-weight: 600; cursor: pointer; }
+.app-nav .auth-signout:hover { color: var(--text); background: color-mix(in srgb, var(--border) 55%, var(--card)); }
+.app-nav .auth-signout:disabled { opacity: .6; cursor: wait; }
+.auth-page { min-height: 100vh; display: flex; flex-direction: column; }
+.auth-brand { width: min(1120px, 100%); margin: 0 auto; }
+.auth-layout { width: min(480px, 100%); margin: auto; padding: 28px 0; }
+.auth-card { padding: 32px; border-radius: 18px; }
+.auth-card h1 { margin: 9px 0 6px; font-size: 1.8rem; letter-spacing: -.03em; }
+.auth-card > .small-hint { margin: 0 0 22px; }
+.auth-form { display: grid; gap: 9px; }
+.auth-form label { margin-top: 7px; font-size: .92rem; font-weight: 650; }
+.auth-form input { width: 100%; padding: 12px 13px; border: 1px solid var(--border); border-radius: 9px; background: var(--card); color: var(--text); font: inherit; }
+.auth-form input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.field-hint { color: var(--muted); font-size: .8rem; }
+.auth-submit { width: 100%; margin-top: 7px; }
+.auth-switch { margin: 20px 0 0; color: var(--muted); font-size: .9rem; text-align: center; }
+.auth-switch a { color: var(--primary); font-weight: 650; }
 .upload-dropzone { margin-top: 18px; }
 .upload-submit { width: 100%; margin-top: 12px; }
 .card { min-width: 0; padding: 24px; background: var(--card); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 4px 18px #0000000f; }

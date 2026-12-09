@@ -60,8 +60,8 @@ function renderAssistantAnswer(container, text, sources = []) {
     paragraph = [];
   };
 
-  for (const line of lines) {
-    const trimmed = line.trim();
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const trimmed = lines[lineIndex].trim();
     if (!trimmed) {
       flushParagraph();
       list = null;
@@ -74,6 +74,48 @@ function renderAssistantAnswer(container, text, sources = []) {
       const element = document.createElement(heading[1].length <= 2 ? "h3" : "h4");
       appendInlineFormatting(element, heading[2], sources);
       answer.appendChild(element);
+      continue;
+    }
+    if (trimmed.includes("|") && trimmed.split("|").length >= 3) {
+      flushParagraph();
+      list = null;
+      const tableLines = [trimmed];
+      while (lineIndex + 1 < lines.length) {
+        const next = lines[lineIndex + 1].trim();
+        if (!next.includes("|") || next.split("|").length < 3) break;
+        tableLines.push(next);
+        lineIndex += 1;
+      }
+      const rows = tableLines.map(row => row.replace(/^\|/, "").replace(/\|$/, "").split("|").map(cell => cell.trim()));
+      const isDivider = cells => cells.length > 0 && cells.every(cell => /^:?-{3,}:?$/.test(cell));
+      const headerCells = rows.shift();
+      if (rows.length && isDivider(rows[0])) rows.shift();
+      const wrapper = document.createElement("div");
+      wrapper.className = "answer-table-wrap";
+      const table = document.createElement("table");
+      table.className = "answer-table";
+      const thead = document.createElement("thead");
+      const headerRow = document.createElement("tr");
+      for (const cell of headerCells) {
+        const th = document.createElement("th");
+        appendInlineFormatting(th, cell, sources);
+        headerRow.appendChild(th);
+      }
+      thead.appendChild(headerRow);
+      table.appendChild(thead);
+      const tbody = document.createElement("tbody");
+      for (const row of rows) {
+        const tr = document.createElement("tr");
+        for (let column = 0; column < headerCells.length; column += 1) {
+          const td = document.createElement("td");
+          appendInlineFormatting(td, row[column] || "", sources);
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+      wrapper.appendChild(table);
+      answer.appendChild(wrapper);
       continue;
     }
     const bullet = trimmed.match(/^(?:[-*•])\s+(.+)$/);

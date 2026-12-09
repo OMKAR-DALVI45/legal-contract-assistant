@@ -88,6 +88,11 @@ h1 { margin: 0 0 6px; font-size: 1.5rem; } h2 { margin: 20px 0 8px; font-size: 1
 .formatted-answer ul, .formatted-answer ol { margin: 4px 0 12px; padding-left: 22px; }
 .formatted-answer li { padding-left: 3px; margin: 4px 0; }
 .formatted-answer code { padding: 1px 5px; border-radius: 5px; background: color-mix(in srgb, var(--border) 65%, var(--card)); font-size: .9em; }
+.answer-table-wrap { max-width: 100%; margin: 12px 0; overflow-x: auto; border: 1px solid var(--border); border-radius: 9px; }
+.answer-table { width: 100%; border-collapse: collapse; font-size: .9rem; line-height: 1.5; }
+.answer-table th, .answer-table td { min-width: 110px; padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.answer-table th { background: color-mix(in srgb, var(--primary) 9%, var(--card)); font-weight: 700; }
+.answer-table tr:last-child td { border-bottom: 0; }
 .answer-citation { display: inline-block; margin-inline: 2px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--primary) 24%, var(--border)); border-radius: 5px; color: var(--primary); font-size: .82em; font-weight: 700; white-space: nowrap; }
 .assistant-message { background: color-mix(in srgb, var(--border) 45%, var(--card)); }
 .chat-result-title { margin: 0 0 10px; font-size: 1.05rem; }

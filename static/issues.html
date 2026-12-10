@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Potential Issues | Legal Contract Assistant</title>
+  <link rel="stylesheet" href="/static/style.css?v=20">
+</head>
+<body>
+  <header class="app-header">
+    <a class="app-brand" href="/">Legal Contract Assistant</a>
+    <nav class="app-nav" aria-label="Main navigation">
+      <a href="/">Assistant</a>
+      <a href="/upload">Upload</a>
+      <a href="/compare">Compare</a>
+      <a href="/documents/library">Documents</a>
+    </nav>
+  </header>
+  <main class="library-layout summary-page">
+    <section class="card" aria-labelledby="issuesTitle">
+      <a class="back-link" href="/">← Back to assistant</a>
+      <span class="section-index">CONTRACT REVIEW</span>
+      <h1 id="issuesTitle">Potential issues</h1>
+      <p id="issuesDocument" class="small-hint">Choose your role to review this contract from your perspective.</p>
+      <form id="issuesForm" class="issue-role-form">
+        <label for="userRole">What is your role in this contract?</label>
+        <select id="userRole" name="userRole" required>
+          <option value="" selected disabled>Select your role</option>
+          <option value="client">Client</option>
+          <option value="vendor">Vendor</option>
+        </select>
+        <button id="reviewButton" class="btn" type="submit">Review contract</button>
+      </form>
+      <p id="issuesStatus" class="status" aria-live="polite"></p>
+      <div id="issuesOutput" class="formatted-answer"></div>
+      <p class="summary-note">This text-based review is not legal advice. Assess each finding in the full contract context.</p>
+    </section>
+  </main>
+  <script src="/static/auth-client.js?v=2"></script>
+  <script src="/static/format.js?v=5"></script>
+  <script src="/static/issues.js?v=1"></script>
+</body>
+</html>

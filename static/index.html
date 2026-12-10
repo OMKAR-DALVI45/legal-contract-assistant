@@ -25,7 +25,7 @@
     <div class="hero-points" aria-label="Assistant capabilities">
       <span><b>01</b> Ask questions</span>
       <span><b>02</b> Summarize terms</span>
-      <span><b>03</b> Flag issues</span>
+      <span><b>03</b> Potential issues</span>
     </div>
   </section>
   <main class="workspace-grid">
@@ -42,14 +42,14 @@
       <p id="scopeStatus" class="small-hint" aria-live="polite">Loading document choices…</p>
       <div class="review-actions">
         <button class="btn" id="summarizeButton" type="button" disabled>Summarize contract</button>
-        <button class="btn outline-button" id="issuesButton" type="button" disabled>Flag potential issues</button>
+        <button class="btn outline-button" id="issuesButton" type="button" disabled>Potential issues</button>
       </div>
     </section>
     <section class="card chat-card workspace-card" aria-labelledby="chatTitle">
       <div class="section-heading chat-heading">
         <span class="section-index">ASK A QUESTION</span>
         <h2 id="chatTitle">What would you like to know?</h2>
-        <p class="small-hint">Answers cite the selected contract. Click a citation to open its highlighted passage in the PDF.</p>
+        <p class="small-hint">Answers cite the selected contract. Open “View sources” to read the cited excerpts and page references.</p>
       </div>
       <div id="chatMessages" class="chat-messages" aria-live="polite">
         <div class="welcome-card">
@@ -66,7 +66,7 @@
     </section>
   </main>
   <script src="/static/auth-client.js?v=2"></script>
-  <script src="/static/format.js?v=2"></script>
-  <script src="/static/app.js?v=17"></script>
+  <script src="/static/format.js?v=5"></script>
+  <script src="/static/app.js?v=21"></script>
 </body>
 </html>

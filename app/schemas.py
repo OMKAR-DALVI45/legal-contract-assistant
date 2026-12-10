@@ -1,4 +1,5 @@
 from pydantic import BaseModel, Field
+from typing import Literal
 
 
 class ChatRequest(BaseModel):
@@ -24,6 +25,10 @@ class ChatResponse(BaseModel):
 class CompareRequest(BaseModel):
     document_a_id: str
     document_b_id: str
+
+
+class IssueReviewRequest(BaseModel):
+    user_role: Literal["client", "vendor"]
 
 
 class AuthCredentials(BaseModel):

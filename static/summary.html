@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Contract Summary | Legal Contract Assistant</title>
+  <link rel="stylesheet" href="/static/style.css?v=19">
+</head>
+<body>
+  <header class="app-header">
+    <a class="app-brand" href="/">Legal Contract Assistant</a>
+    <nav class="app-nav" aria-label="Main navigation">
+      <a href="/">Assistant</a>
+      <a href="/upload">Upload</a>
+      <a href="/compare">Compare</a>
+      <a href="/documents/library">Documents</a>
+    </nav>
+  </header>
+  <main class="library-layout summary-page">
+    <section class="card" aria-labelledby="summaryTitle">
+      <a class="back-link" href="/">← Back to assistant</a>
+      <span class="section-index">CONTRACT SUMMARY</span>
+      <h1 id="summaryTitle">Preparing your summary…</h1>
+      <p id="summaryStatus" class="status" aria-live="polite">Reading the selected contract and preparing a summary.</p>
+      <div id="summaryOutput" class="formatted-answer" aria-live="polite"></div>
+      <details id="summarySourcesSection" class="source-disclosure" hidden>
+        <summary id="summarySourcesLabel">View sources</summary>
+        <ul id="summarySources" class="sources"></ul>
+      </details>
+      <p class="summary-note">Document analysis only; not legal advice. Review the cited excerpts in the contract context.</p>
+    </section>
+  </main>
+  <script src="/static/auth-client.js?v=2"></script>
+  <script src="/static/format.js?v=5"></script>
+  <script src="/static/summary.js?v=1"></script>
+</body>
+</html>

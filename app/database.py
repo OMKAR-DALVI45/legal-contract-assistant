@@ -156,6 +156,18 @@ def set_document_status(document_id: str, status: str) -> None:
         )
 
 
+def delete_document(document_id: str, owner_id: str) -> bool:
+    """Delete one document only when it belongs to the requesting account."""
+    with engine.begin() as connection:
+        result = connection.execute(
+            delete(uploaded_documents).where(
+                uploaded_documents.c.id == document_id,
+                uploaded_documents.c.owner_id == owner_id,
+            )
+        )
+    return result.rowcount > 0
+
+
 def list_documents(owner_id: str | None = None) -> list[dict]:
     with engine.connect() as connection:
         statement = select(
@@ -208,6 +220,7 @@ __all__ = [
     "create_session",
     "create_user",
     "delete_session",
+    "delete_document",
     "get_document",
     "get_document_content",
     "get_session_user",

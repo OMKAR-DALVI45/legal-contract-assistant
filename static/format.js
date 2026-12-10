@@ -1,15 +1,17 @@
-function sourcePdfUrl(source) {
-  return `/documents/${encodeURIComponent(source.document_id)}/sources/${encodeURIComponent(source.source_id)}/highlight#page=${source.page}`;
-}
-
 function appendInlineFormatting(parent, text, sources = []) {
-  const tokenPattern = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*]+\*|_[^_]+_|\[(?:p\.\s*\d+|[AB]\d+|\d+)\])/g;
+  const tokenPattern = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*]+\*|_[^_]+_|\[(?:p\.\s*\d+|[AB]\d+|\d+(?:\s*\+\s*L\d+(?:\s*[-+]\s*L?\d+)*)?)\])/g;
   let cursor = 0;
   for (const match of text.matchAll(tokenPattern)) {
     if (match.index > cursor) parent.appendChild(document.createTextNode(text.slice(cursor, match.index)));
     const token = match[0];
     let element;
     let content;
+    if (/^\[\d/.test(token)) {
+      // Keep the citation mapping in the source disclosure, but omit inline
+      // reference tags from the answer shown to the user.
+      cursor = match.index + token.length;
+      continue;
+    }
     if (token.startsWith("**") || token.startsWith("__")) {
       element = document.createElement("strong");
       content = token.slice(2, -2);
@@ -19,21 +21,6 @@ function appendInlineFormatting(parent, text, sources = []) {
     } else if (token.startsWith("`")) {
       element = document.createElement("code");
       content = token.slice(1, -1);
-    } else if (/^\[\d+\]$/.test(token)) {
-      const citationNumber = Number(token.slice(1, -1));
-      const source = sources.find(item => item.citation === citationNumber);
-      if (source?.source_id) {
-        element = document.createElement("a");
-        element.href = sourcePdfUrl(source);
-        element.target = "_blank";
-        element.rel = "noopener noreferrer";
-        element.title = `Open ${source.document_name}, page ${source.page}, with the cited text highlighted`;
-        element.setAttribute("aria-label", `Open source ${citationNumber} on page ${source.page} in the PDF`);
-      } else {
-        element = document.createElement("span");
-        element.className = "answer-citation";
-      }
-      content = token;
     } else {
       element = document.createElement("span");
       element.className = "answer-citation";

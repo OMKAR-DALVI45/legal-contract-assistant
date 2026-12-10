@@ -31,6 +31,7 @@ from app.database import (
     close_database,
     create_session,
     create_user,
+    delete_document,
     delete_session,
     get_document,
     get_document_content,
@@ -53,7 +54,7 @@ from app.rag import (
     review_document_issues,
     summarize_document,
 )
-from app.schemas import AuthCredentials, ChatRequest, ChatResponse, CompareRequest
+from app.schemas import AuthCredentials, ChatRequest, ChatResponse, CompareRequest, IssueReviewRequest
 
 logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -68,7 +69,7 @@ def _activate_document(document_id: str, owner_id: str | None = None) -> dict:
         raise HTTPException(404, "Document not found")
     if document["status"] != "ready":
         raise HTTPException(409, "The document must finish processing before it can be selected")
-    if indexed_document_ids() != {document_id}:
+    if document_id not in indexed_document_ids():
         index_pdf(document_id, document["name"], document["content"])
     return document
 
@@ -84,19 +85,18 @@ async def lifespan(_app: FastAPI):
             available = query_documents()
             ready = [document for document in available if document["status"] == "ready"]
             indexed_ids = indexed_document_ids()
-            active_is_ready = len(indexed_ids) == 1 and any(
-                document["id"] in indexed_ids for document in ready
-            )
-            if not active_is_ready:
-                if ready:
-                    document = get_document_content(ready[0]["id"])
-                    index_pdf(document["id"], document["name"], document["content"])
-                else:
-                    clear_index()
+            ready_ids = {document["id"] for document in ready}
+            # Remove vectors for PDFs no longer present in PostgreSQL, then restore
+            # any ready PDFs that are missing from the persistent Chroma collection.
+            for stale_id in indexed_ids - ready_ids:
+                clear_index(stale_id)
+            for row in ready:
+                if row["id"] not in indexed_ids:
+                    document = get_document_content(row["id"])
+                    if document:
+                        index_pdf(document["id"], document["name"], document["content"])
     except Exception:
-        logger.exception("Could not restore a single active document index")
-        with INDEX_LOCK:
-            clear_index()
+        logger.exception("Could not reconcile persistent Chroma index at startup")
     yield
     close_database()
 
@@ -112,7 +112,7 @@ PUBLIC_PATHS = {
     "/auth/register",
     "/auth/logout",
 }
-AUTH_PAGES = {"/", "/upload", "/compare", "/documents/library"}
+AUTH_PAGES = {"/", "/upload", "/compare", "/documents/library", "/summary", "/potential-issues"}
 GUEST_CSRF_PATHS = {"/auth/login", "/auth/register"}
 
 
@@ -280,6 +280,9 @@ def logout_user(request: Request):
 def process_document(document_id: str, filename: str, content: bytes) -> None:
     try:
         with INDEX_LOCK:
+            # A queued upload may be deleted before this background task starts.
+            if not get_document_content(document_id):
+                return
             index_pdf(document_id, filename, content)
             set_document_status(document_id, "ready")
     except Exception:
@@ -346,12 +349,54 @@ def get_documents(request: Request):
     ]
 
 
+@app.delete("/documents/{document_id}")
+def remove_document(document_id: str, request: Request):
+    try:
+        with INDEX_LOCK:
+            deleted = delete_document(document_id, request.state.user_id)
+            if not deleted:
+                raise HTTPException(404, "Document not found")
+            try:
+                clear_index(document_id)
+            except Exception:
+                # It is no longer accessible through the account-owned API. Startup
+                # reconciliation will retry stale vector cleanup if needed.
+                logger.exception("Could not remove Chroma chunks for deleted document %s", document_id)
+        return {"document_id": document_id, "status": "deleted"}
+    except HTTPException:
+        raise
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "Could not delete the document from PostgreSQL") from exc
+
+
 @app.get("/documents/library")
 def document_library():
     return FileResponse(
         STATIC_DIR / "documents.html",
         headers={"Cache-Control": "no-store"},
     )
+
+
+@app.get("/summary")
+def summary_page(document_id: str, request: Request):
+    try:
+        document = get_document(document_id, request.state.user_id)
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "Could not load the document from PostgreSQL") from exc
+    if not document:
+        raise HTTPException(404, "Document not found")
+    return FileResponse(STATIC_DIR / "summary.html", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/potential-issues")
+def potential_issues_page(document_id: str, request: Request):
+    try:
+        document = get_document(document_id, request.state.user_id)
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "Could not load the document from PostgreSQL") from exc
+    if not document:
+        raise HTTPException(404, "Document not found")
+    return FileResponse(STATIC_DIR / "issues.html", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/compare")
@@ -448,8 +493,12 @@ def summarize_uploaded_document(document_id: str, request: Request):
     try:
         with INDEX_LOCK:
             _activate_document(document_id, request.state.user_id)
-            summary = summarize_document(document_id)
-        return {"document_id": document_id, "document_name": document["name"], "summary": summary}
+            summary_result = summarize_document(document_id)
+        return {
+            "document_id": document_id,
+            "document_name": document["name"],
+            **summary_result,
+        }
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except SQLAlchemyError as exc:
@@ -462,7 +511,7 @@ def summarize_uploaded_document(document_id: str, request: Request):
 
 
 @app.post("/documents/{document_id}/issues")
-def review_uploaded_document_issues(document_id: str, request: Request):
+def review_uploaded_document_issues(document_id: str, payload: IssueReviewRequest, request: Request):
     try:
         document = get_document(document_id, request.state.user_id)
     except SQLAlchemyError as exc:
@@ -474,7 +523,7 @@ def review_uploaded_document_issues(document_id: str, request: Request):
     try:
         with INDEX_LOCK:
             _activate_document(document_id, request.state.user_id)
-            issues = review_document_issues(document_id)
+            issues = review_document_issues(document_id, payload.user_role)
         return {"document_id": document_id, "document_name": document["name"], "issues": issues}
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc

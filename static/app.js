@@ -12,8 +12,6 @@ let preferredScope = null;
 let pollTimer = null;
 let chatPending = false;
 let documentPending = false;
-let summaryPending = false;
-let issuesPending = false;
 
 function errorText(data) {
   if (!data || !data.detail) return "Something went wrong";
@@ -31,7 +29,7 @@ issuesBtn.addEventListener("click", reviewSelectedDocument);
 
 function syncChatAvailability() {
   const selectedOption = chatScope.selectedOptions[0];
-  const unavailable = chatPending || documentPending || summaryPending || issuesPending || chatScope.disabled || !chatScope.value || Boolean(selectedOption?.disabled);
+  const unavailable = chatPending || documentPending || chatScope.disabled || !chatScope.value || Boolean(selectedOption?.disabled);
   sendBtn.disabled = unavailable;
   summarizeBtn.disabled = unavailable;
   issuesBtn.disabled = unavailable;
@@ -153,79 +151,13 @@ async function activateSelectedDocument() {
 async function summarizeSelectedDocument() {
   const documentId = chatScope.value;
   if (!documentId || summarizeBtn.disabled) return;
-  const doc = documents.find(item => item.id === documentId);
-  const pending = addMessage(`Summarizing ${doc?.name || "the selected contract"}…`, "assistant-message pending");
-  summaryPending = true;
-  chatScope.disabled = true;
-  syncChatAvailability();
-  try {
-    const response = await appFetch(`/documents/${encodeURIComponent(documentId)}/summary`, { method: "POST" });
-    const data = await response.json().catch(() => null);
-    if (!response.ok) {
-      pending.className = "message assistant-message error-message";
-      pending.textContent = errorText(data);
-      return;
-    }
-    pending.className = "message assistant-message result-message";
-    pending.replaceChildren();
-    const title = document.createElement("h3");
-    title.className = "chat-result-title";
-    title.textContent = `Summary of ${data.document_name}`;
-    const formatted = document.createElement("div");
-    formatted.className = "formatted-answer";
-    renderAssistantAnswer(formatted, data.summary, []);
-    const note = document.createElement("p");
-    note.className = "summary-note";
-    note.textContent = "Page references are included where available. Document analysis only; not legal advice.";
-    pending.append(title, formatted, note);
-    messagesEl.scrollTop = messagesEl.scrollHeight;
-  } catch {
-    pending.className = "message assistant-message error-message";
-    pending.textContent = "Could not reach the summary service. Check that the backend is running.";
-  } finally {
-    summaryPending = false;
-    chatScope.disabled = false;
-    syncChatAvailability();
-  }
+  window.location.assign(`/summary?document_id=${encodeURIComponent(documentId)}`);
 }
 
 async function reviewSelectedDocument() {
   const documentId = chatScope.value;
   if (!documentId || issuesBtn.disabled) return;
-  const doc = documents.find(item => item.id === documentId);
-  const pending = addMessage(`Reviewing ${doc?.name || "the selected contract"} for potential issues…`, "assistant-message pending");
-  issuesPending = true;
-  chatScope.disabled = true;
-  syncChatAvailability();
-  try {
-    const response = await appFetch(`/documents/${encodeURIComponent(documentId)}/issues`, { method: "POST" });
-    const data = await response.json().catch(() => null);
-    if (!response.ok) {
-      pending.className = "message assistant-message error-message";
-      pending.textContent = errorText(data);
-      return;
-    }
-    pending.className = "message assistant-message result-message";
-    pending.replaceChildren();
-    const title = document.createElement("h3");
-    title.className = "chat-result-title";
-    title.textContent = `Potential issues in ${data.document_name}`;
-    const formatted = document.createElement("div");
-    formatted.className = "formatted-answer";
-    renderAssistantAnswer(formatted, data.issues, []);
-    const note = document.createElement("p");
-    note.className = "summary-note";
-    note.textContent = "These are text-based review prompts, not legal advice. Assess each finding in context.";
-    pending.append(title, formatted, note);
-    messagesEl.scrollTop = messagesEl.scrollHeight;
-  } catch {
-    pending.className = "message assistant-message error-message";
-    pending.textContent = "Could not reach the issue review service. Check that the backend is running.";
-  } finally {
-    issuesPending = false;
-    chatScope.disabled = false;
-    syncChatAvailability();
-  }
+  window.location.assign(`/potential-issues?document_id=${encodeURIComponent(documentId)}`);
 }
 
 function addMessage(text, kind, formatted = false, sources = []) {
@@ -282,13 +214,9 @@ chatForm.addEventListener("submit", async event => {
       sourceList.className = "sources";
       for (const source of data.sources) {
         const item = document.createElement("li");
-        const reference = document.createElement("a");
+        const reference = document.createElement("span");
         reference.className = "source-reference";
         reference.textContent = `[${source.citation}]`;
-        reference.href = sourcePdfUrl(source);
-        reference.target = "_blank";
-        reference.rel = "noopener noreferrer";
-        reference.title = `Open ${source.document_name}, page ${source.page}, with the cited text highlighted`;
         const metadata = document.createElement("span");
         metadata.className = "source-metadata";
         metadata.textContent = `${source.document_name}, page ${source.page} (${source.content_type || "text"})`;

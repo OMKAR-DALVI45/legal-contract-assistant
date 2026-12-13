@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 #from openai import APIError
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from app.answer_cache import cache_answer, get_cached_answer
 from app.auth import (
     COOKIE_SECURE,
     CSRF_COOKIE,
@@ -545,8 +546,24 @@ def chat(payload: ChatRequest, request: Request):
         raise HTTPException(422, "Select a PDF before asking a question")
     try:
         with INDEX_LOCK:
-            _activate_document(payload.document_id, request.state.user_id)
-            return answer_question(question, document_id=payload.document_id)
+            document = _activate_document(payload.document_id, request.state.user_id)
+            cached_answer = get_cached_answer(
+                request.state.user_id,
+                payload.document_id,
+                document["content"],
+                question,
+            )
+            if cached_answer is not None:
+                return cached_answer
+            answer = answer_question(question, document_id=payload.document_id)
+            cache_answer(
+                request.state.user_id,
+                payload.document_id,
+                document["content"],
+                question,
+                answer,
+            )
+            return answer
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except SQLAlchemyError as exc:

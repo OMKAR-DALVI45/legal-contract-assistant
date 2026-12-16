@@ -1,3 +1,4 @@
+import hashlib
 import os
 import re
 from pathlib import Path
@@ -14,6 +15,8 @@ load_dotenv()
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CHROMA_PATH = Path(os.getenv("CHROMA_PATH", str(PROJECT_ROOT / "data" / "chroma")))
 COLLECTION_NAME = "contract_chunks"
+USER_COLLECTION_PREFIX = "contract_chunks_"
+MIGRATION_BATCH_SIZE = 1000
 CHUNK_SIZE = 1200
 CHUNK_OVERLAP = 180
 RESULT_COUNT = 5
@@ -24,18 +27,29 @@ OCR_DPI = int(os.getenv("OCR_DPI", "200"))
 _chroma_client = None
 
 
-def _collection():
+def _client():
     global _chroma_client
     if _chroma_client is None:
         _chroma_client = chromadb.PersistentClient(path=str(CHROMA_PATH))
-    return _chroma_client.get_or_create_collection(
-        name=COLLECTION_NAME,
+    return _chroma_client
+
+
+def _collection(user_id: str):
+    if not isinstance(user_id, str) or not user_id:
+        raise ValueError("An authenticated user ID is required to access the document index.")
+    # Hashing keeps collection names stable and within Chroma's safe-name limits.
+    suffix_length = 63 - len(USER_COLLECTION_PREFIX)
+    suffix = hashlib.sha256(user_id.encode("utf-8")).hexdigest()[:suffix_length]
+    collection_name = f"{USER_COLLECTION_PREFIX}{suffix}"
+    client = _client()
+    return client.get_or_create_collection(
+        name=collection_name,
         metadata={"hnsw:space": "cosine"},
     )
 
 
-def indexed_document_ids() -> set[str]:
-    indexed = _collection().get(include=["metadatas"])
+def indexed_document_ids(user_id: str) -> set[str]:
+    indexed = _collection(user_id).get(include=["metadatas"])
     return {
         metadata["document_id"]
         for metadata in (indexed.get("metadatas") or [])
@@ -43,9 +57,9 @@ def indexed_document_ids() -> set[str]:
     }
 
 
-def clear_index(document_id: str | None = None) -> None:
+def clear_index(user_id: str, document_id: str | None = None) -> None:
     """Delete indexed chunks for one document, or clear the whole collection if omitted."""
-    collection = _collection()
+    collection = _collection(user_id)
     if document_id:
         ids = collection.get(
             where={"document_id": document_id},
@@ -55,6 +69,69 @@ def clear_index(document_id: str | None = None) -> None:
         ids = collection.get(include=["metadatas"]).get("ids") or []
     if ids:
         collection.delete(ids=ids)
+
+
+def migrate_shared_index(document_owners: dict[str, str | None]) -> int:
+    """Move legacy shared chunks into their owning users' collections, preserving vectors and metadata."""
+    client = _client()
+    legacy_name = next(
+        (
+            getattr(item, "name", item)
+            for item in client.list_collections()
+            if getattr(item, "name", item) == COLLECTION_NAME
+        ),
+        None,
+    )
+    if legacy_name is None:
+        return 0
+
+    legacy = client.get_collection(name=COLLECTION_NAME)
+    migrated_ids = []
+    stale_ids = []
+    offset = 0
+    while True:
+        batch = legacy.get(
+            include=["documents", "metadatas", "embeddings"],
+            limit=MIGRATION_BATCH_SIZE,
+            offset=offset,
+        )
+        ids = batch.get("ids") or []
+        if not ids:
+            break
+        documents = batch.get("documents") or []
+        metadatas = batch.get("metadatas") or []
+        embeddings = batch.get("embeddings")
+        grouped: dict[str, list[int]] = {}
+        for index, chunk_id in enumerate(ids):
+            metadata = metadatas[index] if index < len(metadatas) else None
+            document_id = metadata.get("document_id") if metadata else None
+            if document_id not in document_owners:
+                stale_ids.append(chunk_id)
+            elif document_owners[document_id] is None:
+                # Keep unowned legacy chunks until the database assigns an owner.
+                continue
+            else:
+                grouped.setdefault(document_owners[document_id], []).append(index)
+
+        for user_id, indexes in grouped.items():
+            upsert_args = {
+                "ids": [ids[index] for index in indexes],
+                "documents": [documents[index] for index in indexes],
+                "metadatas": [metadatas[index] for index in indexes],
+            }
+            if embeddings is not None:
+                upsert_args["embeddings"] = [embeddings[index] for index in indexes]
+            _collection(user_id).upsert(**upsert_args)
+            migrated_ids.extend(ids[index] for index in indexes)
+        offset += len(ids)
+
+    for start in range(0, len(migrated_ids) + len(stale_ids), MIGRATION_BATCH_SIZE):
+        removable_ids = (migrated_ids + stale_ids)[start:start + MIGRATION_BATCH_SIZE]
+        if removable_ids:
+            legacy.delete(ids=removable_ids)
+    if legacy.count() == 0:
+        client.delete_collection(name=COLLECTION_NAME)
+    return len(migrated_ids)
 
 
 def _split_text(text: str) -> list[str]:
@@ -127,7 +204,7 @@ def _extract_page_content(page) -> list[tuple[str, str]]:
     return content
 
 
-def index_pdf(document_id: str, document_name: str, pdf_bytes: bytes) -> int:
+def index_pdf(user_id: str, document_id: str, document_name: str, pdf_bytes: bytes) -> int:
     """Extract text, OCR image-based text, structure tables, and persist chunks in Chroma."""
     chunk_ids = []
     chunk_texts = []
@@ -154,15 +231,15 @@ def index_pdf(document_id: str, document_name: str, pdf_bytes: bytes) -> int:
     if not chunk_texts:
         raise ValueError("No text or table content could be extracted from this PDF.")
 
-    collection = _collection()
+    collection = _collection(user_id)
     # Reindexing replaces only this PDF's vectors and leaves other contracts intact.
-    clear_index(document_id)
+    clear_index(user_id, document_id)
     collection.add(ids=chunk_ids, documents=chunk_texts, metadatas=chunk_metadata)
     return len(chunk_texts)
 
 
-def answer_question(question: str, document_id: str | None = None) -> dict:
-    collection = _collection()
+def answer_question(user_id: str, question: str, document_id: str | None = None) -> dict:
+    collection = _collection(user_id)
     if document_id:
         matching_count = len(
             collection.get(
@@ -236,9 +313,9 @@ def answer_question(question: str, document_id: str | None = None) -> dict:
     return {"answer": answer, "sources": sources}
 
 
-def highlight_source_pdf(document_id: str, source_id: str, pdf_content: bytes) -> bytes:
+def highlight_source_pdf(user_id: str, document_id: str, source_id: str, pdf_content: bytes) -> bytes:
     """Return a copy of the PDF with the requested indexed excerpt highlighted."""
-    collection = _collection()
+    collection = _collection(user_id)
     source = collection.get(ids=[source_id], include=["documents", "metadatas"])
     source_ids = source.get("ids") or []
     excerpts = source.get("documents") or []
@@ -289,9 +366,9 @@ def highlight_source_pdf(document_id: str, source_id: str, pdf_content: bytes) -
         return pdf.tobytes(garbage=4, deflate=True)
 
 
-def summarize_document(document_id: str) -> str:
+def summarize_document(user_id: str, document_id: str) -> str:
     """Summarize all indexed chunks for one document, retaining page references."""
-    collection = _collection()
+    collection = _collection(user_id)
     indexed = collection.get(
         where={"document_id": document_id},
         include=["documents", "metadatas"],
@@ -393,9 +470,9 @@ def summarize_document(document_id: str) -> str:
     return {"summary": summary, "sources": cited_sources}
 
 
-def review_document_issues(document_id: str, user_role: str) -> str:
+def review_document_issues(user_id: str, document_id: str, user_role: str) -> str:
     """Review every indexed chunk for evidence-backed contract concerns and page citations."""
-    collection = _collection()
+    collection = _collection(user_id)
     indexed = collection.get(
         where={"document_id": document_id},
         include=["documents", "metadatas"],
@@ -551,6 +628,7 @@ __all__ = [
     "compare_documents",
     "index_pdf",
     "indexed_document_ids",
+    "migrate_shared_index",
     "highlight_source_pdf",
     "review_document_issues",
     "summarize_document",

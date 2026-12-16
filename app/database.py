@@ -176,11 +176,18 @@ def list_documents(owner_id: str | None = None) -> list[dict]:
                 uploaded_documents.c.size,
                 uploaded_documents.c.status,
                 uploaded_documents.c.uploaded_at,
+                uploaded_documents.c.owner_id,
             )
         if owner_id is not None:
             statement = statement.where(uploaded_documents.c.owner_id == owner_id)
         rows = connection.execute(statement.order_by(uploaded_documents.c.uploaded_at.desc())).mappings().all()
     return [dict(row) for row in rows]
+
+
+def list_user_ids() -> list[str]:
+    with engine.connect() as connection:
+        rows = connection.execute(select(users.c.id)).scalars().all()
+    return list(rows)
 
 
 def get_document(document_id: str, owner_id: str | None = None) -> dict | None:
@@ -227,6 +234,7 @@ __all__ = [
     "get_user_by_email",
     "initialize_database",
     "list_documents",
+    "list_user_ids",
     "save_document",
     "set_document_status",
     "update_user_password_hash",

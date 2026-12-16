@@ -40,6 +40,7 @@ from app.database import (
     get_user_by_email,
     initialize_database,
     list_documents as query_documents,
+    list_user_ids,
     save_document,
     set_document_status,
     update_user_password_hash,
@@ -52,6 +53,7 @@ from app.rag import (
     highlight_source_pdf,
     index_pdf,
     indexed_document_ids,
+    migrate_shared_index,
     review_document_issues,
     summarize_document,
 )
@@ -64,14 +66,14 @@ MAX_MB = 20
 INDEX_LOCK = RLock()
 
 
-def _activate_document(document_id: str, owner_id: str | None = None) -> dict:
-    document = get_document_content(document_id, owner_id)
+def _activate_document(user_id: str, document_id: str) -> dict:
+    document = get_document_content(document_id, user_id)
     if not document:
         raise HTTPException(404, "Document not found")
     if document["status"] != "ready":
         raise HTTPException(409, "The document must finish processing before it can be selected")
-    if document_id not in indexed_document_ids():
-        index_pdf(document_id, document["name"], document["content"])
+    if document_id not in indexed_document_ids(user_id):
+        index_pdf(user_id, document_id, document["name"], document["content"])
     return document
 
 
@@ -84,18 +86,32 @@ async def lifespan(_app: FastAPI):
     try:
         with INDEX_LOCK:
             available = query_documents()
+            document_owners = {document["id"]: document["owner_id"] for document in available}
+            migration_succeeded = True
+            try:
+                migrate_shared_index(document_owners)
+            except Exception:
+                migration_succeeded = False
+                logger.exception("Could not migrate the legacy shared Chroma index")
             ready = [document for document in available if document["status"] == "ready"]
-            indexed_ids = indexed_document_ids()
-            ready_ids = {document["id"] for document in ready}
-            # Remove vectors for PDFs no longer present in PostgreSQL, then restore
-            # any ready PDFs that are missing from the persistent Chroma collection.
-            for stale_id in indexed_ids - ready_ids:
-                clear_index(stale_id)
+            ready_by_owner: dict[str, list[dict]] = {}
             for row in ready:
-                if row["id"] not in indexed_ids:
-                    document = get_document_content(row["id"])
-                    if document:
-                        index_pdf(document["id"], document["name"], document["content"])
+                if row["owner_id"]:
+                    ready_by_owner.setdefault(row["owner_id"], []).append(row)
+            all_user_ids = set(list_user_ids()) | set(ready_by_owner)
+            for user_id in all_user_ids:
+                owner_ready = ready_by_owner.get(user_id, [])
+                indexed_ids = indexed_document_ids(user_id)
+                ready_ids = {row["id"] for row in owner_ready}
+                # Remove stale user-scoped vectors, then restore ready documents
+                # missing from that user's persistent collection.
+                for stale_id in indexed_ids - ready_ids:
+                    clear_index(user_id, stale_id)
+                for row in owner_ready:
+                    if not migration_succeeded or row["id"] not in indexed_ids:
+                        document = get_document_content(row["id"], user_id)
+                        if document:
+                            index_pdf(user_id, document["id"], document["name"], document["content"])
     except Exception:
         logger.exception("Could not reconcile persistent Chroma index at startup")
     yield
@@ -278,13 +294,13 @@ def logout_user(request: Request):
     return response
 
 
-def process_document(document_id: str, filename: str, content: bytes) -> None:
+def process_document(user_id: str, document_id: str, filename: str, content: bytes) -> None:
     try:
         with INDEX_LOCK:
             # A queued upload may be deleted before this background task starts.
-            if not get_document_content(document_id):
+            if not get_document_content(document_id, user_id):
                 return
-            index_pdf(document_id, filename, content)
+            index_pdf(user_id, document_id, filename, content)
             set_document_status(document_id, "ready")
     except Exception:
         logger.exception("Failed to extract or index document %s", document_id)
@@ -321,7 +337,7 @@ def upload_document(background_tasks: BackgroundTasks, request: Request, file: U
     finally:
         file.file.close()
 
-    background_tasks.add_task(process_document, document_id, file.filename, content)
+    background_tasks.add_task(process_document, request.state.user_id, document_id, file.filename, content)
     return {"doc_id": document_id, "name": file.filename, "status": "processing"}
 
 
@@ -332,7 +348,7 @@ def get_documents(request: Request):
     except SQLAlchemyError as exc:
         raise HTTPException(503, "Could not load documents from PostgreSQL") from exc
     try:
-        active_ids = indexed_document_ids()
+        active_ids = indexed_document_ids(request.state.user_id)
     except Exception:
         logger.exception("Could not determine active document index")
         active_ids = set()
@@ -358,7 +374,7 @@ def remove_document(document_id: str, request: Request):
             if not deleted:
                 raise HTTPException(404, "Document not found")
             try:
-                clear_index(document_id)
+                clear_index(request.state.user_id, document_id)
             except Exception:
                 # It is no longer accessible through the account-owned API. Startup
                 # reconciliation will retry stale vector cleanup if needed.
@@ -443,7 +459,7 @@ def compare_uploaded_documents(payload: CompareRequest, request: Request):
 def select_document(document_id: str, request: Request):
     try:
         with INDEX_LOCK:
-            document = _activate_document(document_id, request.state.user_id)
+            document = _activate_document(request.state.user_id, document_id)
         return {"document_id": document_id, "document_name": document["name"], "status": "ready"}
     except SQLAlchemyError as exc:
         raise HTTPException(503, "Could not load the selected document") from exc
@@ -457,8 +473,9 @@ def select_document(document_id: str, request: Request):
 def open_highlighted_source(document_id: str, source_id: str, request: Request):
     try:
         with INDEX_LOCK:
-            document = _activate_document(document_id, request.state.user_id)
+            document = _activate_document(request.state.user_id, document_id)
             pdf_content = highlight_source_pdf(
+                request.state.user_id,
                 document_id,
                 source_id,
                 document["content"],
@@ -493,8 +510,8 @@ def summarize_uploaded_document(document_id: str, request: Request):
         raise HTTPException(409, "The document must finish processing before it can be summarized")
     try:
         with INDEX_LOCK:
-            _activate_document(document_id, request.state.user_id)
-            summary_result = summarize_document(document_id)
+            _activate_document(request.state.user_id, document_id)
+            summary_result = summarize_document(request.state.user_id, document_id)
         return {
             "document_id": document_id,
             "document_name": document["name"],
@@ -523,8 +540,8 @@ def review_uploaded_document_issues(document_id: str, payload: IssueReviewReques
         raise HTTPException(409, "The document must finish processing before issue review")
     try:
         with INDEX_LOCK:
-            _activate_document(document_id, request.state.user_id)
-            issues = review_document_issues(document_id, payload.user_role)
+            _activate_document(request.state.user_id, document_id)
+            issues = review_document_issues(request.state.user_id, document_id, payload.user_role)
         return {"document_id": document_id, "document_name": document["name"], "issues": issues}
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -546,7 +563,7 @@ def chat(payload: ChatRequest, request: Request):
         raise HTTPException(422, "Select a PDF before asking a question")
     try:
         with INDEX_LOCK:
-            document = _activate_document(payload.document_id, request.state.user_id)
+            document = _activate_document(request.state.user_id, payload.document_id)
             cached_answer = get_cached_answer(
                 request.state.user_id,
                 payload.document_id,
@@ -555,7 +572,7 @@ def chat(payload: ChatRequest, request: Request):
             )
             if cached_answer is not None:
                 return cached_answer
-            answer = answer_question(question, document_id=payload.document_id)
+            answer = answer_question(request.state.user_id, question, document_id=payload.document_id)
             cache_answer(
                 request.state.user_id,
                 payload.document_id,

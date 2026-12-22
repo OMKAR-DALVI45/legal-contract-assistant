@@ -36,15 +36,18 @@ from app.database import (
     delete_session,
     get_document,
     get_document_content,
+    get_issue_report,
     get_session_user,
     get_user_by_email,
     initialize_database,
     list_documents as query_documents,
     list_user_ids,
     save_document,
+    save_issue_report,
     set_document_status,
     update_user_password_hash,
 )
+from app.gmail import authorization_url, gmail_connected, send_approved_email, store_authorization_code
 from app.rag import (
     APIError,
     answer_question,
@@ -57,7 +60,7 @@ from app.rag import (
     review_document_issues,
     summarize_document,
 )
-from app.schemas import AuthCredentials, ChatRequest, ChatResponse, CompareRequest, IssueReviewRequest
+from app.schemas import AuthCredentials, ChatRequest, ChatResponse, CompareRequest, EmailSendRequest, IssueReviewRequest
 
 logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -405,6 +408,85 @@ def summary_page(document_id: str, request: Request):
     return FileResponse(STATIC_DIR / "summary.html", headers={"Cache-Control": "no-store"})
 
 
+@app.get("/auth/google/start")
+def start_google_authorization(request: Request, return_to: str = "/"):
+    try:
+        url, state, code_verifier = authorization_url(request.state.user_id)
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    response = RedirectResponse(url, status_code=303)
+    response.set_cookie("gmail_oauth_state", state, httponly=True, secure=COOKIE_SECURE, samesite="lax", max_age=600, path="/")
+    response.set_cookie("gmail_oauth_verifier", code_verifier, httponly=True, secure=COOKIE_SECURE, samesite="lax", max_age=600, path="/")
+    safe_return_to = return_to if return_to.startswith("/potential-issues?document_id=") and "\r" not in return_to and "\n" not in return_to else "/"
+    response.set_cookie("gmail_oauth_return", safe_return_to, httponly=True, secure=COOKIE_SECURE, samesite="lax", max_age=600, path="/")
+    return response
+
+
+@app.get("/auth/google/callback")
+def finish_google_authorization(request: Request, code: str = "", state: str = "", error: str = ""):
+    expected = request.cookies.get("gmail_oauth_state", "")
+    code_verifier = request.cookies.get("gmail_oauth_verifier", "")
+    return_to = request.cookies.get("gmail_oauth_return", "/")
+    safe_return_to = return_to if return_to.startswith("/potential-issues?document_id=") and "\r" not in return_to and "\n" not in return_to else "/"
+    response = RedirectResponse(f"{safe_return_to}&gmail=connected" if "?" in safe_return_to else safe_return_to, status_code=303)
+    response.delete_cookie("gmail_oauth_state", path="/", secure=COOKIE_SECURE, httponly=True, samesite="lax")
+    response.delete_cookie("gmail_oauth_verifier", path="/", secure=COOKIE_SECURE, httponly=True, samesite="lax")
+    response.delete_cookie("gmail_oauth_return", path="/", secure=COOKIE_SECURE, httponly=True, samesite="lax")
+    if error:
+        response.headers["location"] = f"{safe_return_to}&gmail=denied" if "?" in safe_return_to else safe_return_to
+        return response
+    if not code or not state or not expected or not code_verifier or not compare_digest(expected, state):
+        raise HTTPException(400, "Google authorization state did not match. Start Gmail authorization again.")
+    try:
+        store_authorization_code(request.state.user_id, code, state, code_verifier)
+    except Exception as exc:
+        logger.exception("Google OAuth callback failed")
+        raise HTTPException(502, "Could not finish Google authorization. Please try again.") from exc
+    return response
+
+
+@app.get("/auth/google/status")
+def google_authorization_status(request: Request):
+    return {"connected": gmail_connected(request.state.user_id)}
+
+
+@app.get("/issue-summaries/{summary_id}")
+def get_saved_issue_summary(summary_id: str, request: Request):
+    try:
+        summary = get_issue_report(summary_id, request.state.user_id)
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "Could not load the saved issue review from PostgreSQL.") from exc
+    if not summary:
+        raise HTTPException(404, "Saved issue review not found.")
+    return {"summary_id": summary_id, "subject": "Potential Legal Risks Report", **summary}
+
+
+@app.post("/email/send")
+async def send_email(payload: EmailSendRequest, request: Request):
+    recipient = payload.recipient.strip()
+    if not is_valid_email(recipient):
+        raise HTTPException(422, "Enter a valid recipient email address.")
+    try:
+        report = get_issue_report(payload.summary_id, request.state.user_id)
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "Could not load the saved issue review from PostgreSQL.") from exc
+    if not report:
+        raise HTTPException(404, "Saved issue review not found.")
+    subject = "Potential Legal Risks Report"
+    body = report["summary"]
+    try:
+        return await send_approved_email(
+            request.state.user_id, payload.request_id, payload.summary_id, recipient, subject, body,
+        )
+    except RuntimeError as exc:
+        message = str(exc)
+        code = 409 if "already processed" in message else 400
+        raise HTTPException(code, message) from exc
+    except Exception as exc:
+        logger.exception("Gmail MCP send failed for user %s", request.state.user_id)
+        raise HTTPException(502, "Gmail could not confirm the send. Check your Sent folder before retrying.") from exc
+
+
 @app.get("/potential-issues")
 def potential_issues_page(document_id: str, request: Request):
     try:
@@ -542,7 +624,15 @@ def review_uploaded_document_issues(document_id: str, payload: IssueReviewReques
         with INDEX_LOCK:
             _activate_document(request.state.user_id, document_id)
             issues = review_document_issues(request.state.user_id, document_id, payload.user_role)
-        return {"document_id": document_id, "document_name": document["name"], "issues": issues}
+        summary_id = save_issue_report(
+            request.state.user_id, document_id, document["name"], payload.user_role, issues,
+        )
+        return {
+            "summary_id": summary_id,
+            "document_id": document_id,
+            "document_name": document["name"],
+            "issues": issues,
+        }
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except SQLAlchemyError as exc:

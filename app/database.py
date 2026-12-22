@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime, timezone
 
 from dotenv import load_dotenv
-from sqlalchemy import BigInteger, Column, DateTime, ForeignKey, LargeBinary, MetaData, String, Table, create_engine, delete, func, insert, select, text, update
+from sqlalchemy import BigInteger, Column, DateTime, ForeignKey, LargeBinary, MetaData, String, Table, Text, UniqueConstraint, create_engine, delete, func, insert, select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 
 load_dotenv()
@@ -42,6 +42,37 @@ uploaded_documents = Table(
     Column("content", LargeBinary, nullable=False),
     Column("owner_id", String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True),
 )
+google_credentials = Table(
+    "google_credentials",
+    metadata,
+    Column("user_id", String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    Column("token_ciphertext", LargeBinary, nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+)
+email_send_requests = Table(
+    "gmail_email_send_requests",
+    metadata,
+    Column("id", String(36), primary_key=True),
+    Column("user_id", String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+    Column("request_id", String(100), nullable=False),
+    Column("payload_hash", String(64), nullable=False),
+    Column("status", String(20), nullable=False),
+    Column("result_json", Text, nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint("user_id", "request_id", name="uq_email_request_id"),
+    UniqueConstraint("user_id", "payload_hash", name="uq_email_payload_once"),
+)
+potential_issue_reports = Table(
+    "potential_issue_reports",
+    metadata,
+    Column("id", String(36), primary_key=True),
+    Column("user_id", String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("document_id", String(36), ForeignKey("uploaded_documents.id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("document_name", String(255), nullable=False),
+    Column("user_role", String(20), nullable=False),
+    Column("summary", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+)
 
 
 def initialize_database() -> None:
@@ -57,6 +88,82 @@ def initialize_database() -> None:
                     "REFERENCES users(id) ON DELETE SET NULL"
                 )
             )
+
+
+def save_issue_report(user_id: str, document_id: str, document_name: str, user_role: str, summary: str) -> str:
+    report_id = str(uuid.uuid4())
+    with engine.begin() as connection:
+        connection.execute(insert(potential_issue_reports).values(
+            id=report_id, user_id=user_id, document_id=document_id,
+            document_name=document_name, user_role=user_role,
+            summary=summary, created_at=datetime.now(timezone.utc),
+        ))
+    return report_id
+
+
+def get_issue_report(report_id: str, user_id: str) -> dict | None:
+    with engine.connect() as connection:
+        row = connection.execute(select(
+            potential_issue_reports.c.id,
+            potential_issue_reports.c.document_id,
+            potential_issue_reports.c.document_name,
+            potential_issue_reports.c.user_role,
+            potential_issue_reports.c.summary,
+        ).where(
+            potential_issue_reports.c.id == report_id,
+            potential_issue_reports.c.user_id == user_id,
+        )).mappings().first()
+    return dict(row) if row else None
+
+
+def save_google_credentials(user_id: str, token_ciphertext: bytes) -> None:
+    now = datetime.now(timezone.utc)
+    with engine.begin() as connection:
+        existing = connection.execute(select(google_credentials.c.user_id).where(google_credentials.c.user_id == user_id)).first()
+        if existing:
+            connection.execute(update(google_credentials).where(google_credentials.c.user_id == user_id).values(token_ciphertext=token_ciphertext, updated_at=now))
+        else:
+            connection.execute(insert(google_credentials).values(user_id=user_id, token_ciphertext=token_ciphertext, updated_at=now))
+
+
+def get_google_credentials(user_id: str) -> bytes | None:
+    with engine.connect() as connection:
+        value = connection.execute(select(google_credentials.c.token_ciphertext).where(google_credentials.c.user_id == user_id)).scalar_one_or_none()
+    return bytes(value) if value else None
+
+
+def reserve_email_send(user_id: str, request_id: str, payload_hash: str) -> bool:
+    """Reserve an idempotency key and identical payload before contacting Gmail."""
+    now = datetime.now(timezone.utc)
+    try:
+        with engine.begin() as connection:
+            connection.execute(insert(email_send_requests).values(
+                id=str(uuid.uuid4()), user_id=user_id, request_id=request_id,
+                payload_hash=payload_hash, status="sending", created_at=now,
+            ))
+        return True
+    except Exception as exc:
+        if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
+            return False
+        raise
+
+
+def release_email_send(user_id: str, request_id: str) -> None:
+    """Remove a reservation only when no Gmail tool call was started."""
+    with engine.begin() as connection:
+        connection.execute(delete(email_send_requests).where(
+            email_send_requests.c.user_id == user_id,
+            email_send_requests.c.request_id == request_id,
+            email_send_requests.c.status == "sending",
+        ))
+
+
+def finish_email_send(user_id: str, request_id: str, status: str, result_json: str | None = None) -> None:
+    with engine.begin() as connection:
+        connection.execute(update(email_send_requests).where(
+            email_send_requests.c.user_id == user_id,
+            email_send_requests.c.request_id == request_id,
+        ).values(status=status, result_json=result_json))
 
 
 def create_user(email: str, password_hash: str) -> str:

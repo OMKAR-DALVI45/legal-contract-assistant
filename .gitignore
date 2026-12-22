@@ -151,6 +151,11 @@ activemq-data/
 
 # Environments
 .env
+.env.*
+!.env.example
+*token*.json
+*credentials*.json
+google-oauth-*.json
 .envrc
 .venv
 data/chroma/

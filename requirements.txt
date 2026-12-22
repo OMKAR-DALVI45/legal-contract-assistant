@@ -7,5 +7,10 @@ pg8000
 chromadb
 pymupdf
 langchain-groq
+langchain
+fastmcp
+google-auth
+google-auth-oauthlib
+cryptography
 argon2-cffi>=23.1,<26
 redis>=5

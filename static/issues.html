@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Potential Issues | Legal Contract Assistant</title>
-  <link rel="stylesheet" href="/static/style.css?v=20">
+  <link rel="stylesheet" href="/static/style.css?v=21">
 </head>
 <body>
   <header class="app-header">
@@ -33,11 +33,26 @@
       </form>
       <p id="issuesStatus" class="status" aria-live="polite"></p>
       <div id="issuesOutput" class="formatted-answer"></div>
+      <section id="emailIssuesSection" class="email-summary-section" hidden aria-labelledby="emailIssuesTitle">
+        <h2 id="emailIssuesTitle">Email this issue review</h2>
+        <p id="gmailIssuesStatus" class="small-hint" aria-live="polite">Checking Google account connection…</p>
+        <a id="gmailIssuesConnect" class="btn" href="/auth/google/start" hidden>Connect Google account</a>
+        <form id="emailIssuesForm" class="email-summary-form" hidden>
+          <label for="issuesEmailRecipient">Recipient email</label>
+          <input id="issuesEmailRecipient" name="recipient" type="email" autocomplete="email" maxlength="254" required>
+          <label for="issuesEmailSubject">Subject</label>
+          <input id="issuesEmailSubject" name="subject" type="text" value="Potential Legal Risks Report" readonly>
+          <label for="issuesEmailBody">Complete saved potential risks summary</label>
+          <textarea id="issuesEmailBody" name="body" rows="14" readonly required></textarea>
+          <button id="issuesEmailSendButton" class="btn" type="submit">Review and send email</button>
+        </form>
+        <p id="issuesEmailSendStatus" class="status" aria-live="polite"></p>
+      </section>
       <p class="summary-note">This text-based review is not legal advice. Assess each finding in the full contract context.</p>
     </section>
   </main>
   <script src="/static/auth-client.js?v=2"></script>
   <script src="/static/format.js?v=5"></script>
-  <script src="/static/issues.js?v=1"></script>
+  <script src="/static/issues.js?v=2"></script>
 </body>
 </html>

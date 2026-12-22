@@ -34,3 +34,9 @@ class IssueReviewRequest(BaseModel):
 class AuthCredentials(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=128)
+
+
+class EmailSendRequest(BaseModel):
+    recipient: str = Field(min_length=3, max_length=254)
+    summary_id: str = Field(min_length=36, max_length=36)
+    request_id: str = Field(min_length=16, max_length=100)

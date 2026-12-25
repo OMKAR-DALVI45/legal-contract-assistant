@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 #from openai import APIError
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from app.answer_cache import cache_answer, get_cached_answer
+from app.answer_cache import cache_answer, cache_summary, get_cached_answer, get_cached_summary
 from app.auth import (
     COOKIE_SECURE,
     CSRF_COOKIE,
@@ -50,6 +50,7 @@ from app.database import (
 from app.gmail import authorization_url, gmail_connected, send_approved_email, store_authorization_code
 from app.rag import (
     APIError,
+    CHUNKING_VERSION,
     answer_question,
     clear_index,
     compare_documents,
@@ -585,7 +586,7 @@ def open_highlighted_source(document_id: str, source_id: str, request: Request):
 @app.post("/documents/{document_id}/summary")
 def summarize_uploaded_document(document_id: str, request: Request):
     try:
-        document = get_document(document_id, request.state.user_id)
+        document = get_document_content(document_id, request.state.user_id)
     except SQLAlchemyError as exc:
         raise HTTPException(503, "Could not load the document from PostgreSQL") from exc
     if not document:
@@ -593,9 +594,12 @@ def summarize_uploaded_document(document_id: str, request: Request):
     if document["status"] != "ready":
         raise HTTPException(409, "The document must finish processing before it can be summarized")
     try:
-        with INDEX_LOCK:
-            _activate_document(request.state.user_id, document_id)
-            summary_result = summarize_document(request.state.user_id, document_id)
+        summary_result = get_cached_summary(request.state.user_id, document_id, document["content"], CHUNKING_VERSION)
+        if summary_result is None:
+            with INDEX_LOCK:
+                _activate_document(request.state.user_id, document_id)
+                summary_result = summarize_document(request.state.user_id, document_id)
+            cache_summary(request.state.user_id, document_id, document["content"], CHUNKING_VERSION, summary_result)
         return {
             "document_id": document_id,
             "document_name": document["name"],

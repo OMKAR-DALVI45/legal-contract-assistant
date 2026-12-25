@@ -1,6 +1,6 @@
 # Legal Contract Assistant
 
-Create an account with an email and password to use the Legal Assistant. Upload contract PDFs, extract selectable text and tables, OCR text embedded in images or scanned pages, and index the results in ChromaDB. PostgreSQL stores the uploaded PDF and document status. Answers include document, page, and content-type references and are grounded in retrieved excerpts. Generate summaries or evidence-backed potential issue reviews for a selected document, with page references. Open `/compare` to compare any two processed PDFs; comparison findings include traceable source excerpts and page references. Redis optionally caches successful Q&A responses and their source excerpts for repeated questions; it does not cache summaries, issue reviews, or comparisons.
+Create an account with an email and password to use the Legal Assistant. Upload contract PDFs, extract selectable text and tables, OCR text embedded in images or scanned pages, and index the results in ChromaDB. PostgreSQL stores the uploaded PDF and document status. Answers include document, page, and content-type references and are grounded in retrieved excerpts. Generate summaries or evidence-backed potential issue reviews for a selected document, with page references. Open `/compare` to compare any two processed PDFs; comparison findings include traceable source excerpts and page references. Redis optionally caches successful Q&A responses and contract summaries with their source excerpts. Issue reviews and comparisons are generated on request.
 
 > This tool analyzes documents and is not legal advice. Retrieved contract excerpts are sent to Groq to generate answers.
 
@@ -22,7 +22,7 @@ app/gmail.py    Per-user Google OAuth and constrained Gmail MCP send integration
 1. Create a PostgreSQL database and copy `.env.example` to `.env`.
 2. Set `DATABASE_URL` in `.env` to your PostgreSQL connection string. For this project use the `postgresql+pg8000://...` format.
 3. Set `GROQ_API_KEY` in `.env`. The default answer model is `openai/gpt-oss-120b`; change it with `GROQ_MODEL` if needed.
-4. Set `REDIS_URL` (default `redis://localhost:6379/0`) if Redis is not at the local default, and optionally set `ANSWER_CACHE_TTL_SECONDS` (default `3600`). If Redis is unavailable, Q&A continues without caching.
+4. Set `REDIS_URL` (default `redis://localhost:6379/0`) if Redis is not at the local default, and optionally set `ANSWER_CACHE_TTL_SECONDS` (default `3600`). If Redis is unavailable, Q&A and summaries continue without caching.
 5. Install dependencies: `pip install -r requirements.txt`.
 6. Start the app from this folder: `uvicorn app.main:app --reload`.
 7. Open `http://127.0.0.1:8000/register` to create the first account, then sign in. Upload PDFs at `/upload`; wait until a document is `ready` in the library, then use the assistant at `/` or compare two contracts at `/compare`.

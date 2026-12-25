@@ -19,6 +19,7 @@ USER_COLLECTION_PREFIX = "contract_chunks_"
 MIGRATION_BATCH_SIZE = 1000
 CHUNK_SIZE = 1200
 CHUNK_OVERLAP = 180
+CHUNKING_VERSION = 2
 RESULT_COUNT = 5
 SUMMARY_BATCH_CHARS = 14000
 COMPARISON_CHUNK_LIMIT = 16
@@ -54,6 +55,16 @@ def indexed_document_ids(user_id: str) -> set[str]:
         metadata["document_id"]
         for metadata in (indexed.get("metadatas") or [])
         if metadata and metadata.get("document_id")
+    }
+
+
+def outdated_chunk_document_ids(user_id: str) -> set[str]:
+    """Find documents indexed before the current chunking strategy."""
+    indexed = _collection(user_id).get(include=["metadatas"])
+    return {
+        metadata["document_id"]
+        for metadata in (indexed.get("metadatas") or [])
+        if metadata and metadata.get("document_id") and metadata.get("chunking_version") != CHUNKING_VERSION
     }
 
 
@@ -134,23 +145,66 @@ def migrate_shared_index(document_owners: dict[str, str | None]) -> int:
     return len(migrated_ids)
 
 
-def _split_text(text: str) -> list[str]:
-    text = " ".join(text.split())
+CLAUSE_START = re.compile(
+    r"^(?:\d+(?:\.\d+)*[.)]?\s+|\([a-zA-Z0-9]+\)\s+|"
+    r"(?:article|section|clause|schedule|exhibit|annex)\s+[\w.-]+(?:\s|[.:]|$))",
+    re.IGNORECASE,
+)
+SECTION_HEADING = re.compile(r"^(?:article|section|clause|schedule|exhibit|annex)\s+[\w.-]+", re.IGNORECASE)
+
+
+def _split_long_section(text: str) -> list[str]:
+    """Split an oversized clause at paragraph, sentence, or word boundaries."""
     chunks = []
     start = 0
     while start < len(text):
         end = min(start + CHUNK_SIZE, len(text))
         if end < len(text):
-            boundary = text.rfind(" ", start + CHUNK_SIZE // 2, end)
-            if boundary > start:
-                end = boundary
+            lower = start + CHUNK_SIZE // 2
+            for separator in ("\n\n", ". ", " "):
+                boundary = text.rfind(separator, lower, end)
+                if boundary >= lower:
+                    end = boundary + (1 if separator == ". " else 0)
+                    break
         chunk = text[start:end].strip()
         if chunk:
             chunks.append(chunk)
-        if end >= len(text):
+        if end == len(text):
             break
         start = max(start + 1, end - CHUNK_OVERLAP)
+        if start > 0 and not text[start - 1].isspace():
+            next_space = re.search(r"\s", text[start:end])
+            if next_space:
+                start += next_space.end()
     return chunks
+
+
+def _split_text(text: str) -> list[str]:
+    """Keep numbered clauses and named sections together within each page."""
+    sections = []
+    lines = []
+    heading = ""
+
+    def finish_section() -> None:
+        section = "\n".join(lines).strip()
+        if section:
+            if heading and not section.startswith(heading):
+                section = f"{heading}\n{section}"
+            sections.append(section)
+
+    for raw_line in text.splitlines():
+        line = " ".join(raw_line.split())
+        if line and SECTION_HEADING.match(line) and len(line) <= 140:
+            finish_section()
+            heading = line
+            lines = [line]
+            continue
+        if line and CLAUSE_START.match(line) and any(lines) and lines != [heading]:
+            finish_section()
+            lines = []
+        lines.append(line)
+    finish_section()
+    return [chunk for section in sections for chunk in _split_long_section(section)]
 
 
 def _extract_page_content(page) -> list[tuple[str, str]]:
@@ -225,6 +279,7 @@ def index_pdf(user_id: str, document_id: str, document_name: str, pdf_bytes: byt
                             "page": page_number,
                             "content_type": content_type,
                             "chunk_order": len(chunk_ids),
+                            "chunking_version": CHUNKING_VERSION,
                         }
                     )
 

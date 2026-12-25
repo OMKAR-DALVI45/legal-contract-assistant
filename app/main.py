@@ -57,6 +57,7 @@ from app.rag import (
     index_pdf,
     indexed_document_ids,
     migrate_shared_index,
+    outdated_chunk_document_ids,
     review_document_issues,
     summarize_document,
 )
@@ -105,13 +106,14 @@ async def lifespan(_app: FastAPI):
             for user_id in all_user_ids:
                 owner_ready = ready_by_owner.get(user_id, [])
                 indexed_ids = indexed_document_ids(user_id)
+                outdated_ids = outdated_chunk_document_ids(user_id)
                 ready_ids = {row["id"] for row in owner_ready}
                 # Remove stale user-scoped vectors, then restore ready documents
                 # missing from that user's persistent collection.
                 for stale_id in indexed_ids - ready_ids:
                     clear_index(user_id, stale_id)
                 for row in owner_ready:
-                    if not migration_succeeded or row["id"] not in indexed_ids:
+                    if not migration_succeeded or row["id"] not in indexed_ids or row["id"] in outdated_ids:
                         document = get_document_content(row["id"], user_id)
                         if document:
                             index_pdf(user_id, document["id"], document["name"], document["content"])
